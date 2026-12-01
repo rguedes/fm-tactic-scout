@@ -1,0 +1,10 @@
+[package]
+name = "fm-tactic-scout"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+aes = "0.8"
+ctr = "0.9"
+rayon = "1.12.0"
+ruzstd = "0.9.1"

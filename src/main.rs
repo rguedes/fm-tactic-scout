@@ -1,0 +1,292 @@
+mod fm;
+mod gui;
+mod mem;
+mod roles;
+mod tactic;
+
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+fm-tactic-scout <tactic.fmf> [options]
+fm-tactic-scout --gui [--port N]   (browser UI on 127.0.0.1)
+
+Reads the FM27 save loaded in RAM and ranks the best players for each tactic slot
+by the key attributes of its in/out-of-possession roles.
+
+Options:
+  --top N          players per slot (default 5)
+  --min-pos N      minimum position rating 1-20 for the slot (default 15)
+  --max-age N      maximum age
+  --min-ca N       minimum current ability
+  --min-pa N       minimum potential ability
+  --max-value N    maximum asking value
+  --club TEXT      only clubs whose name contains TEXT (e.g. your own club)
+  --women          rank women's football players instead of men's
+  --player NAME    show attributes, positions and per-slot fit of players matching NAME
+  --tactic-only    just print the tactic slots, without reading FM";
+
+pub(crate) struct Filters {
+    pub(crate) top: usize,
+    pub(crate) min_pos: u8,
+    pub(crate) max_age: Option<u16>,
+    pub(crate) min_ca: i16,
+    pub(crate) min_pa: i16,
+    pub(crate) max_value: Option<u32>,
+    pub(crate) club: Option<String>,
+    /// Leave out players of this club (folded), e.g. your own when searching the market.
+    pub(crate) exclude: Option<String>,
+    pub(crate) women: bool,
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let mut path = None;
+    let mut tactic_only = false;
+    let mut player_query: Option<String> = None;
+    let mut gui_port: Option<u16> = None;
+    let mut no_browser = false;
+    let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false };
+    while let Some(a) = args.next() {
+        let mut num = |name: &str| -> Result<u32, String> {
+            args.next().and_then(|v| v.parse().ok()).ok_or(format!("{name} needs a number"))
+        };
+        match a.as_str() {
+            "--top" => f.top = num("--top")? as usize,
+            "--min-pos" => f.min_pos = num("--min-pos")?.min(20) as u8,
+            "--max-age" => f.max_age = Some(num("--max-age")? as u16),
+            "--min-ca" => f.min_ca = num("--min-ca")? as i16,
+            "--min-pa" => f.min_pa = num("--min-pa")? as i16,
+            "--max-value" => f.max_value = Some(num("--max-value")?),
+            "--club" => f.club = Some(fold(&args.next().ok_or("--club needs a value")?)),
+            "--gui" => gui_port = Some(gui_port.unwrap_or(8765)),
+            "--port" => gui_port = Some(num("--port")? as u16),
+            "--no-browser" => no_browser = true,
+            "--tactic-only" => tactic_only = true,
+            "--women" => f.women = true,
+            "--player" => player_query = Some(fold(&args.next().ok_or("--player needs a name")?)),
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            _ if a.starts_with("--") => return Err(format!("unknown option {a}\n\n{USAGE}")),
+            _ => path = Some(a),
+        }
+    }
+    if let Some(port) = gui_port {
+        return gui::serve(port, !no_browser);
+    }
+    let path = path.ok_or(USAGE)?;
+
+    // ponytail: 1 MB cap is far above any real .fmf; raise if FM starts embedding more.
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    if bytes.len() > 1 << 20 {
+        return Err(format!("{path}: file too large for a tactic"));
+    }
+    let tactic = tactic::parse_fmf(&bytes)?;
+    println!("Tactic: {} ({})", tactic.name, tactic.mentality);
+    for (i, (ip, oop)) in tactic.slots.iter().enumerate() {
+        println!("  {:>2}. {}", i + 1, slot_label(ip, oop));
+    }
+    if tactic_only {
+        return Ok(());
+    }
+
+    let started = std::time::Instant::now();
+    let (players, save) = read_fm()?;
+    println!(
+        "
+Read {} players in {:.1}s{}{}",
+        players.len(),
+        started.elapsed().as_secs_f32(),
+        save.date.map_or(String::new(), |(y, d)| format!(" (game date {})", date_text(y, d))),
+        save.club.as_ref().map_or(String::new(), |c| format!(", managing {c}"))
+    );
+
+    let catalog = roles::Catalog::load();
+    if let Some(query) = &player_query {
+        return show_players(&players, query, &tactic, &catalog);
+    }
+    for (i, (ip, oop)) in tactic.slots.iter().enumerate() {
+        let weights = catalog.slot(ip, oop);
+        let ranked = rank(&players, &weights, roles::position_index(&ip.position), &f);
+
+        println!("\n{:>2}. {}", i + 1, slot_label(ip, oop));
+        let mut key: Vec<_> = weights.iter().filter(|(_, w)| **w == 2).map(|(a, _)| fm::ATTRIBUTES[*a]).collect();
+        key.sort();
+        println!("    key: {}", key.join(", "));
+        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>5} {:>7}", "#", "Name", "Age", "Club", "CA/PA", "Pos", "Score", "Value");
+        for (n, (score, rating, p)) in ranked.iter().take(f.top).enumerate() {
+            println!(
+                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>5.1} {:>7}",
+                n + 1,
+                cut(&p.name, 26),
+                p.age.map_or("-".into(), |a| a.to_string()),
+                cut(&p.club, 24),
+                format!("{}/{}", p.ca, p.pa),
+                rating,
+                score,
+                money(p.value)
+            );
+        }
+        if ranked.is_empty() {
+            println!("    (no players match the filters)");
+        }
+    }
+    Ok(())
+}
+
+/// Reads every player of the save loaded in fm.exe.
+pub(crate) fn read_fm() -> Result<(Vec<fm::Player>, fm::Save), String> {
+    let pid = mem::find_pid("fm.exe").ok_or("fm.exe is not running: start FM27 and load your save")?;
+    let base = mem::module_base(pid, "game_plugin.dll").ok_or("game_plugin.dll not loaded in fm.exe")?;
+    let process = mem::Process::open(pid)?;
+    let save = fm::read_save(&process, base)?;
+    Ok((fm::players(&process, &save.people, save.date), save))
+}
+
+/// Players passing the filters, best role score first: (score, position rating, player).
+pub(crate) fn rank<'a>(
+    players: &'a [fm::Player],
+    weights: &roles::Weights,
+    pos: Option<usize>,
+    f: &Filters,
+) -> Vec<(f32, u8, &'a fm::Player)> {
+    let mut ranked: Vec<_> = players
+        .iter()
+        .filter(|p| keep(p, f))
+        .map(|p| (roles::score(&p.attributes, weights), pos.map_or(20, |i| p.positions[i]), p))
+        .filter(|&(_, rating, _)| rating >= f.min_pos)
+        .collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.2.ca.cmp(&a.2.ca)));
+    ranked
+}
+
+fn keep(p: &fm::Player, f: &Filters) -> bool {
+    p.female == f.women
+        && p.ca >= f.min_ca
+        && p.pa >= f.min_pa
+        && f.max_age.is_none_or(|m| p.age.is_some_and(|a| a <= m))
+        && f.max_value.is_none_or(|m| p.value <= m)
+        && f.club.as_ref().is_none_or(|c| fold(&p.club).contains(c.as_str()))
+        && f.exclude.as_ref().is_none_or(|c| !fold(&p.club).contains(c.as_str()))
+}
+
+fn slot_label(ip: &tactic::Role, oop: &tactic::Role) -> String {
+    let role = |r: &tactic::Role| {
+        if r.duty.is_empty() { r.role.clone() } else { format!("{} ({})", r.role, r.duty) }
+    };
+    format!("{:<4} {} / {}", ip.position, role(ip), role(oop))
+}
+
+fn cut(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n - 1).collect::<String>() + "~" }
+}
+
+pub(crate) fn money(v: u32) -> String {
+    match v {
+        0 => "-".into(),
+        v if v >= 1_000_000 => format!("{:.1}M", v as f32 / 1e6),
+        v => format!("{}K", v / 1000),
+    }
+}
+
+pub(crate) fn date_text(year: u16, day: u16) -> String {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let months = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut d = day;
+    for (m, len) in months.iter().enumerate() {
+        if d <= *len {
+            return format!("{year}-{:02}-{d:02}", m + 1);
+        }
+        d -= len;
+    }
+    format!("{year} day {day}")
+}
+
+/// Detail view: attributes, position ratings and fit for every tactic slot.
+fn show_players(players: &[fm::Player], query: &str, tactic: &tactic::Tactic, catalog: &roles::Catalog) -> Result<(), String> {
+    let found: Vec<_> = players.iter().filter(|p| fold(&p.name).contains(query)).collect();
+    if found.is_empty() {
+        return Err(format!("no player matches \"{query}\""));
+    }
+    for p in found.iter().take(5) {
+        println!(
+            "\n{} | {} | age {} | CA {} / PA {} | value {}",
+            p.name,
+            if p.club.is_empty() { "free agent" } else { &p.club },
+            p.age.map_or("-".into(), |a| a.to_string()),
+            p.ca,
+            p.pa,
+            money(p.value)
+        );
+        let positions: Vec<_> = fm::POSITIONS
+            .iter()
+            .zip(p.positions)
+            .filter(|(_, r)| *r >= 10)
+            .map(|((_, n), r)| format!("{n} {r}"))
+            .collect();
+        println!("  positions: {}", positions.join(", "));
+        for row in fm::ATTRIBUTES.iter().zip(p.attributes).collect::<Vec<_>>().chunks(6) {
+            let cells: Vec<_> = row.iter().map(|(n, v)| format!("{n:<16}{v:>2}")).collect();
+            println!("  {}", cells.join("  "));
+        }
+        println!("  tactic fit:");
+        for (i, (ip, oop)) in tactic.slots.iter().enumerate() {
+            let w = catalog.slot(ip, oop);
+            let rating = roles::position_index(&ip.position).map_or(20, |i| p.positions[i]);
+            println!("    {:>2}. {:<60} pos {:>2}  score {:>4.1}", i + 1, slot_label(ip, oop), rating, roles::score(&p.attributes, &w));
+        }
+    }
+    if found.len() > 5 {
+        println!("\n{} more matches (refine the name to see details):", found.len() - 5);
+        for p in &found[5..] {
+            let age = p.age.map_or("-".into(), |a| a.to_string());
+            println!("  {} | {} | age {age} | CA {} / PA {}", p.name, p.club, p.ca, p.pa);
+        }
+    }
+    Ok(())
+}
+
+/// Lowercase without diacritics, so "gundogan" finds "Gündoğan".
+// ponytail: covers Latin-1/Latin Extended-A letters; add a unicode-normalization crate if other scripts matter.
+pub(crate) fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' | 'ĉ' | 'ċ' => 'c',
+            'ď' | 'đ' => 'd',
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => 'e',
+            'ğ' | 'ģ' | 'ĝ' => 'g',
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => 'i',
+            'ķ' => 'k',
+            'ĺ' | 'ļ' | 'ľ' | 'ł' => 'l',
+            'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ŕ' | 'ř' => 'r',
+            'ś' | 'ş' | 'š' | 'ș' => 's',
+            'ţ' | 'ť' | 'ț' => 't',
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            other => other,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn fold_strips_accents() {
+    assert_eq!(fold("Lukas Gründemann"), "lukas grundemann");
+    assert_eq!(fold("Đuričić Ümit Türk"), "duricic umit turk");
+}

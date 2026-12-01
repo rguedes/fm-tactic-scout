@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM Tactic Scout</title>
+<style>
+:root {
+  --bg: #0E1317; --bar: #121A1F; --panel: #151C21; --panel2: #1B242B; --line: #29343D; --line2: #222C34;
+  --text: #E7EDF1; --muted: #9AA9B5; --accent: #F0B44C; --good: #7FD49A; --sim: #7DB3FF; --track: #26313A;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 Inter, "Segoe UI", system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, .brand, .slot-pos { font-family: "Space Grotesk", "Segoe UI", system-ui, sans-serif; }
+.field { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; color: var(--text); }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.brand { font-weight: 700; font-size: 20px; margin-right: 8px; }
+header label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.spacer { flex: 1 1 auto; }
+.status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.status.ok i { background: var(--good); }
+.status.err i { background: var(--accent); }
+.btn { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); font-weight: 600; font-size: 13px; }
+.lang { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.lang button { min-height: 40px; padding: 0 12px; border: 0; background: var(--panel2); font-weight: 600; font-size: 13px; color: var(--muted); }
+.lang button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+
+.error { margin: 16px 24px 0; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent); background: #2A2216; }
+main { display: flex; flex-wrap: wrap; gap: 24px; padding: 24px; align-items: flex-start; }
+.left { flex: 1 1 420px; max-width: 520px; display: flex; flex-direction: column; gap: 14px; }
+.right { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+h1 { margin: 0; font-size: 22px; font-weight: 600; }
+.muted { color: var(--muted); font-size: 13px; }
+.note { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+.pitch { position: relative; width: 100%; aspect-ratio: 68 / 100; border-radius: 12px; overflow: hidden; border: 1px solid var(--line);
+  background: repeating-linear-gradient(180deg, #1D4A33 0, #1D4A33 10%, #205038 10%, #205038 20%); }
+.pitch .ln { position: absolute; border: 2px solid rgba(255,255,255,.45); pointer-events: none; }
+.slot { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; background: transparent; border: 0; min-width: 96px; }
+.slot .dot { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; background: var(--bg); border: 2px solid rgba(255,255,255,.75); }
+.slot:hover .dot { border-color: var(--accent); }
+.slot.on .dot { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.slot.sim:not(.on) .dot { border-color: var(--sim); }
+.slot .pill { padding: 3px 8px; border-radius: 6px; background: rgba(14,19,23,.86); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.slot.sim .pill .nm { color: var(--sim); }
+.slot .pill .sc { color: var(--accent); font-variant-numeric: tabular-nums; }
+.slot .up { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: rgba(14,19,23,.86); color: var(--good); font-variant-numeric: tabular-nums; }
+
+.summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.summary .avg { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.summary .diff { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.summary .simtxt { font-size: 12px; color: var(--sim); }
+.summary .btn { margin-left: auto; min-height: 32px; font-size: 12px; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.slot-head { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.slot-head .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px; }
+.slot-pos { font-size: 26px; font-weight: 700; color: var(--accent); }
+.roles { display: flex; flex-direction: column; gap: 2px; }
+.roles b { font-size: 15px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { font-size: 12px; padding: 4px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); }
+
+.lists { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.lists > .squad { flex: 1 1 540px; min-width: 0; }
+.lists > .market { flex: 1.3 1 680px; min-width: 0; }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; }
+h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0 16px 12px; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.filters input[type=number] { width: 100%; padding: 8px 10px; }
+.filters .check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; font-size: 12px; min-height: 28px; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.scroll { overflow: auto; }
+.squad .scroll { max-height: 560px; }
+.market .scroll { max-height: 520px; }
+.tbl { min-width: 520px; }
+.market .tbl { min-width: 660px; }
+.grid { display: grid; gap: 10px; align-items: center; padding: 11px 16px; }
+.squad .grid { grid-template-columns: 22px minmax(0, 1fr) 40px 72px 36px 120px 62px; }
+.market .grid { grid-template-columns: 22px minmax(0, 1.4fr) 40px minmax(0, 1fr) 72px 36px 110px 52px 62px; }
+.thead { padding-top: 8px; padding-bottom: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.r { text-align: right; }
+.item { border-bottom: 1px solid var(--line2); }
+.row { width: 100%; background: transparent; border: 0; text-align: left; font-variant-numeric: tabular-nums; }
+.row:hover { background: var(--panel2); }
+.rank { color: var(--muted); }
+.name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { flex: none; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--track); color: #C9D4DC; }
+.tag.here { background: var(--accent); color: var(--bg); }
+.tag.sim { background: var(--sim); color: var(--bg); }
+.club { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos { font-weight: 600; }
+.pos.hi { color: var(--good); }
+.score { display: flex; align-items: center; gap: 8px; }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.score b { width: 32px; text-align: right; font-weight: 700; }
+.delta { font-weight: 600; color: var(--muted); }
+.delta.up { color: var(--good); }
+.detail { padding: 2px 16px 12px 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.attr { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px; background: var(--panel2); font-size: 12px; }
+.attr span { color: var(--muted); }
+.attr b { font-variant-numeric: tabular-nums; }
+.attr b.hi { color: var(--good); } .attr b.lo { color: var(--accent); }
+.place { margin-left: auto; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--sim); background: transparent; color: var(--sim); font-size: 12px; font-weight: 600; }
+.foot { padding: 10px 16px; font-size: 12px; color: var(--muted); }
+.empty { padding: 16px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">FM Tactic Scout</span>
+  <label><span data-t="tactic"></span> <select id="tactic" class="field" style="min-width: 220px"></select></label>
+  <label><span data-t="myTeam"></span> <input id="team" class="field" type="text" style="width: 190px"></label>
+  <label><span data-t="minPos"></span> <input id="minPos" class="field" type="number" min="1" max="20" value="15" style="width: 64px"></label>
+  <div class="spacer"></div>
+  <div class="status" id="status"><i></i><span id="statusText"></span></div>
+  <button type="button" class="btn" id="reload">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+    <span data-t="reload"></span>
+  </button>
+  <div class="lang" role="group" aria-label="Idioma / Language">
+    <button type="button" data-lang="pt">PT</button><button type="button" data-lang="en">EN</button>
+  </div>
+</header>
+<div class="error" id="error" hidden></div>
+<main>
+  <section class="left" aria-label="Tática">
+    <div class="title-row"><h1 id="tacticName"></h1><span class="muted" id="mentality"></span></div>
+    <div class="pitch">
+      <div class="ln" style="inset: 4%; border-radius: 2px"></div>
+      <div class="ln" style="left: 4%; right: 4%; top: 50%; height: 0; border-width: 2px 0 0"></div>
+      <div class="ln" style="left: 50%; top: 50%; width: 26%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%"></div>
+      <div class="ln" style="left: 24%; right: 24%; top: 4%; height: 15%; border-top: 0"></div>
+      <div class="ln" style="left: 38%; right: 38%; top: 4%; height: 5.5%; border-top: 0"></div>
+      <div class="ln" style="left: 24%; right: 24%; bottom: 4%; height: 15%; border-bottom: 0"></div>
+      <div class="ln" style="left: 38%; right: 38%; bottom: 4%; height: 5.5%; border-bottom: 0"></div>
+      <div id="slots"></div>
+    </div>
+    <div class="summary" id="summary"></div>
+    <p class="note" data-t="pitchNote"></p>
+  </section>
+
+  <section class="right" aria-label="Jogadores">
+    <div class="card slot-head" id="slotHead"></div>
+    <div class="lists">
+      <div class="card squad">
+        <div class="card-head"><h2 data-t="squad"></h2><span class="muted" id="squadNote" style="font-size: 12px"></span></div>
+        <div class="scroll"><div class="tbl">
+          <div class="grid thead" id="squadHead"></div>
+          <div id="squadRows"></div>
+        </div></div>
+      </div>
+      <div class="card market">
+        <div class="card-head"><h2 data-t="market"></h2><span class="muted" id="marketNote" style="font-size: 12px"></span></div>
+        <form class="filters" onsubmit="return false">
+          <label><span data-t="maxAge"></span><input class="field" type="number" id="maxAge" min="15" max="45"></label>
+          <label><span data-t="minCa"></span><input class="field" type="number" id="minCa" min="1" max="200"></label>
+          <label><span data-t="minPa"></span><input class="field" type="number" id="minPa" min="1" max="200"></label>
+          <label><span data-t="maxValue"></span><input class="field" type="number" id="maxValue" min="0" step="0.5"></label>
+          <label class="check"><input type="checkbox" id="women"><span data-t="women"></span></label>
+        </form>
+        <div class="scroll"><div class="tbl">
+          <div class="grid thead" id="marketHead"></div>
+          <div id="marketRows"></div>
+        </div></div>
+        <div class="foot" id="marketFoot"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+// ---------- i18n ----------
+const T = {
+  pt: {
+    tactic: "Tática", myTeam: "A minha equipa", minPos: "Familiaridade mín.", reload: "Reler memória",
+    squad: "O meu plantel", market: "Mercado", maxAge: "Idade máx.", minCa: "CA mín.", minPa: "PA mín.", maxValue: "Valor máx. M€", women: "Futebol feminino",
+    pitchNote: "11 sugerido a partir do teu plantel: em cada posição, o melhor jogador que ainda não esteja noutra. A verde, quanto o melhor do mercado melhora o titular. A azul, jogadores que puseste no 11 para simular.",
+    name: "Nome", age: "Idade", club: "Clube", capa: "CA/PA", pos: "Pos.", score: "Pontuação", vs: "vs tit.", value: "Valor",
+    withoutBall: "Sem bola", keyAttrs: "Atributos-chave", avg: "Média do 11", vsSuggested: "vs sugerido", reset: "Repor 11 sugerido",
+    change1: "alteração", changeN: "alterações", starter: "Titular", sim: "sim.", placeAs: "Pôr no 11 como", remove: "Tirar do 11", already: "Já é titular aqui",
+    squadNote: (club, n, min) => `${club} · ${n} jogadores com familiaridade ≥ ${min}`,
+    marketNote: (n) => `Sem jogadores do teu clube · ${n.toLocaleString("pt-PT")} resultados`,
+    showing: (a, b) => `A mostrar ${a} de ${b.toLocaleString("pt-PT")}`,
+    players: "jogadores", loading: "A ler a memória do FM27…", noTeam: "Indica a tua equipa para ver o plantel.", none: "Nenhum jogador passa os filtros.",
+    noTactics: "Não encontrei táticas (.fmf) na pasta do FM27.",
+  },
+  en: {
+    tactic: "Tactic", myTeam: "My team", minPos: "Min. familiarity", reload: "Reload memory",
+    squad: "My squad", market: "Market", maxAge: "Max age", minCa: "Min CA", minPa: "Min PA", maxValue: "Max value M€", women: "Women's football",
+    pitchNote: "Suggested XI from your squad: for each position, the best player not already used elsewhere. In green, how much the best market option improves the starter. In blue, players you placed in the XI to simulate.",
+    name: "Name", age: "Age", club: "Club", capa: "CA/PA", pos: "Pos.", score: "Score", vs: "vs XI", value: "Value",
+    withoutBall: "Out of possession", keyAttrs: "Key attributes", avg: "XI average", vsSuggested: "vs suggested", reset: "Reset suggested XI",
+    change1: "change", changeN: "changes", starter: "Starter", sim: "sim.", placeAs: "Put in XI as", remove: "Remove from XI", already: "Already starts here",
+    squadNote: (club, n, min) => `${club} · ${n} players with familiarity ≥ ${min}`,
+    marketNote: (n) => `Excluding your club · ${n.toLocaleString("en-GB")} results`,
+    showing: (a, b) => `Showing ${a} of ${b.toLocaleString("en-GB")}`,
+    players: "players", loading: "Reading FM27 memory…", noTeam: "Enter your team to see the squad.", none: "No players match the filters.",
+    noTactics: "No tactics (.fmf) found in the FM27 folder.",
+  },
+};
+const ATTR_PT = {
+  Crossing: "Cruzamentos", Dribbling: "Drible", Finishing: "Finalização", Heading: "Cabeceamento", LongShots: "Remates de Longe", Marking: "Marcação",
+  OffTheBall: "Desmarcação", Passing: "Passe", Penalties: "Penáltis", Tackling: "Desarme", Vision: "Visão", Handling: "Jogo de Mãos",
+  AerialAbility: "Alcance Aéreo", CommandOfArea: "Domínio da Área", Communication: "Comunicação", Kicking: "Pontapé", Throwing: "Lançamento",
+  Anticipation: "Antecipação", Decisions: "Decisões", OneOnOnes: "Um para Um", Positioning: "Posicionamento", Reflexes: "Reflexos",
+  FirstTouch: "Primeiro Toque", Technique: "Técnica", Flair: "Talento", Corners: "Cantos", Teamwork: "Trabalho de Equipa", WorkRate: "Índice de Trabalho",
+  LongThrows: "Lançamentos Longos", Eccentricity: "Excentricidade", RushingOut: "Saídas", TendencyToPunch: "Tendência para Socar",
+  Acceleration: "Aceleração", FreeKicks: "Livres", Strength: "Força", Stamina: "Resistência", Pace: "Velocidade", JumpingReach: "Impulsão",
+  Leadership: "Liderança", Balance: "Equilíbrio", Bravery: "Bravura", Aggression: "Agressividade", Agility: "Agilidade",
+  NaturalFitness: "Condição Física", Determination: "Determinação", Composure: "Compostura", Concentration: "Concentração",
+};
+// ponytail: best-effort Portuguese role names; unknown ones fall back to the game's English name.
+const ROLE_PT = {
+  "Goalkeeper": "Guarda-Redes", "Ball-Playing Goalkeeper": "Guarda-Redes Construtor", "No-Nonsense Goalkeeper": "Guarda-Redes Simples",
+  "Sweeper Keeper": "Guarda-Redes Líbero", "Line Keeper": "Guarda-Redes de Linha",
+  "Full-Back": "Defesa Lateral", "Wing-Back": "Ala", "No-Nonsense Full-Back": "Lateral Simples", "Advanced Wing-Back": "Ala Avançado",
+  "Inverted Wing-Back": "Ala Invertido", "Inverted Full-Back": "Lateral Invertido", "Playmaking Wing-Back": "Ala Organizador",
+  "Pressing Full-Back": "Lateral Pressionante", "Holding Full-Back": "Lateral Posicional", "Pressing Wing-Back": "Ala Pressionante", "Holding Wing-Back": "Ala Posicional",
+  "Central Defender": "Defesa Central", "Centre-Back": "Defesa Central", "Libero": "Líbero", "Ball-Playing Centre-Back": "Central Construtor",
+  "No-Nonsense Centre-Back": "Central Simples", "Wide Centre-Back": "Central Descaído", "Overlapping Centre-Back": "Central de Sobreposição",
+  "Stopping Centre-Back": "Central de Antecipação", "Covering Centre-Back": "Central de Cobertura",
+  "Stopping Wide Centre-Back": "Central Descaído de Antecipação", "Covering Wide Centre-Back": "Central Descaído de Cobertura",
+  "Defensive Midfielder": "Médio Defensivo", "Dropping Defensive Midfielder": "Médio Defensivo Recuado", "Pressing Defensive Midfielder": "Médio Defensivo Pressionante",
+  "Screening Defensive Midfielder": "Médio Defensivo de Proteção", "Wide-Cover Defensive Midfielder": "Médio Defensivo de Cobertura",
+  "Central Midfielder": "Médio Centro", "Pressing Central Midfielder": "Médio Centro Pressionante", "Screening Central Midfielder": "Médio Centro de Proteção",
+  "Wide-Cover Central Midfielder": "Médio Centro de Cobertura", "Midfield Playmaker": "Médio Organizador", "Deep-Lying Playmaker": "Organizador Recuado",
+  "Box-to-Box Midfielder": "Médio Box-to-Box", "Box-to-Box Playmaker": "Organizador Box-to-Box", "Ball-Winning Midfielder": "Médio Recuperador",
+  "Anchor": "Âncora", "Half-Back": "Médio Recuado", "Wide Midfielder": "Médio Ala", "Winger": "Extremo", "Attacking Midfielder": "Médio Ofensivo",
+  "Channel Midfielder": "Médio de Corredor", "Advanced Playmaker": "Organizador Avançado", "Inside Forward": "Avançado Interior",
+  "Inverted Winger": "Extremo Invertido", "Defensive Winger": "Extremo Defensivo", "Wide Target Forward": "Pivô Descaído",
+  "Wide Playmaker": "Organizador Descaído", "Wide Forward": "Avançado Descaído", "Wide Central Midfielder": "Médio Centro Descaído",
+  "Deep-Lying Forward": "Avançado Recuado", "Centre Forward": "Ponta de Lança", "Target Forward": "Pivô", "Poacher": "Matador",
+  "Complete Forward": "Avançado Completo", "Channel Forward": "Avançado de Corredor", "False Nine": "Falso 9", "Shadow Striker": "Avançado Sombra",
+  "Tracking Attacking Midfielder": "Médio Ofensivo de Acompanhamento", "Central Outlet Midfielder": "Médio de Saída Central",
+  "Splitting Attacking Midfielder": "Médio Ofensivo de Rutura", "Tracking Wide Midfielder": "Médio Ala de Acompanhamento",
+  "Wide Outlet Midfielder": "Médio Ala de Saída", "Tracking Winger": "Extremo de Acompanhamento", "Inverting Outlet Winger": "Extremo de Saída Interior",
+  "Wide Outlet Winger": "Extremo de Saída", "Tracking Centre Forward": "Ponta de Lança de Acompanhamento",
+  "Central Outlet Centre Forward": "Ponta de Lança de Saída", "Splitting Outlet Centre Forward": "Ponta de Lança de Rutura", "No Role": "Sem papel",
+};
+const DUTY_PT = { Defend: "Defesa", Support: "Apoio", Attack: "Ataque", Stopper: "Antecipação", Cover: "Cobertura", Float: "Livre" };
+const MENT_PT = { "Very Defensive": "Muito Defensiva", "Defensive": "Defensiva", "Cautious": "Cautelosa", "Balanced": "Equilibrada",
+  "Positive": "Positiva", "Attacking": "Atacante", "Very Attacking": "Muito Atacante" };
+
+// ---------- state ----------
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* per-viewer convenience only */ } },
+};
+const S = { lang: store.get("lang") === "en" ? "en" : "pt", status: null, squad: null, market: null, sel: 1, open: null, ovr: {}, teamEdited: false };
+const $ = (id) => document.getElementById(id);
+const t = (k) => T[S.lang][k];
+const attrName = (k) => S.lang === "pt" && ATTR_PT[k] ? ATTR_PT[k] : k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ (Of|The|On)\b/g, (m) => m.toLowerCase());
+const roleText = (r) => {
+  const role = S.lang === "pt" ? (ROLE_PT[r.role] || r.role) : r.role;
+  const duty = S.lang === "pt" ? (DUTY_PT[r.duty] || r.duty) : r.duty;
+  return duty ? `${role} (${duty})` : role;
+};
+const money = (v) => !v ? "–" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : Math.round(v / 1e3) + "K";
+
+// Tiny element builder: text always goes through text nodes (names come from game memory).
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+
+// ---------- api ----------
+async function api(path) {
+  const res = await fetch(path, { cache: "no-store" });
+  const body = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok || body.error) throw new Error(body.error || res.statusText);
+  return body;
+}
+function showError(e) { const el = $("error"); el.hidden = !e; el.textContent = e ? String(e.message || e) : ""; }
+
+function setStatus(st) {
+  S.status = st;
+  $("status").className = "status ok";
+  const [y, m, d] = (st.date || "").split("-");
+  const date = st.date ? new Date(+y, +m - 1, +d).toLocaleDateString(S.lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  $("statusText").textContent = `FM27 · ${st.count.toLocaleString(S.lang === "pt" ? "pt-PT" : "en-GB")} ${t("players")}${date ? " · " + date : ""}`;
+  if (!S.teamEdited && st.club) $("team").value = st.club;
+}
+
+async function loadTactics() {
+  const list = await api("/api/tactics");
+  if (!list.length) throw new Error(t("noTactics"));
+  const sel = $("tactic");
+  sel.replaceChildren(...list.map((x) => h("option", { value: x.file }, x.file.replace(/\.fmf$/i, ""))));
+  const last = store.get("tactic");
+  if (last && list.some((x) => x.file === last)) sel.value = last;
+}
+
+let seq = 0;
+async function refresh() {
+  const file = $("tactic").value;
+  if (!file) return;
+  const my = ++seq;
+  const team = $("team").value.trim();
+  const common = new URLSearchParams({ file, min_pos: $("minPos").value || "15", women: $("women").checked ? "1" : "0" });
+  const m = new URLSearchParams(common);
+  m.set("top", "30");
+  if (team) m.set("exclude", team);
+  for (const [id, key, mul] of [["maxAge", "max_age", 1], ["minCa", "min_ca", 1], ["minPa", "min_pa", 1], ["maxValue", "max_value", 1e6]]) {
+    const v = parseFloat($(id).value);
+    if (!isNaN(v) && v >= 0) m.set(key, String(Math.round(v * mul)));
+  }
+  try {
+    const market = await api("/api/rank?" + m);
+    let squad = null;
+    if (team) {
+      const q = new URLSearchParams(common);
+      q.set("top", "200");
+      q.set("club", team);
+      squad = await api("/api/rank?" + q);
+    }
+    if (my !== seq) return;
+    S.market = market;
+    S.squad = squad;
+    setStatus(market.status);
+    showError(null);
+    render();
+  } catch (e) {
+    if (my !== seq) return;
+    $("status").className = "status err";
+    showError(e);
+  }
+}
+
+// ---------- view ----------
+const COORD = {
+  GK: [50, 89], SW: [50, 82], DR: [84, 71], DCR: [63, 76], DC: [50, 76], DCL: [37, 76], DL: [16, 71], WBR: [87, 58], WBL: [13, 58],
+  DMR: [63, 57], DM: [50, 57], DML: [37, 57], MR: [86, 45], MCR: [65, 46], MC: [50, 46], MCL: [35, 46], ML: [14, 45],
+  AMR: [83, 33], AMCR: [63, 35], AMC: [50, 37], AMCL: [37, 35], AML: [17, 33], STR: [67, 15], ST: [50, 14], STL: [33, 15],
+};
+
+// XI: simulated picks first, then per slot the best squad player not already placed.
+function buildXi(ovr) {
+  const slots = S.squad ? S.squad.slots : [];
+  const placed = {};
+  for (const i of Object.keys(ovr)) placed[ovr[i].name] = slots[i] ? slots[i].position : "";
+  const xi = (S.market ? S.market.slots : []).map((_, i) => {
+    if (ovr[i]) return ovr[i];
+    const pick = slots[i] ? slots[i].players.find((p) => !(p.name in placed)) : null;
+    if (pick) placed[pick.name] = slots[i].position;
+    return pick || null;
+  });
+  return { xi, placed };
+}
+const avgOf = (xi) => { const v = xi.filter(Boolean); return v.length ? v.reduce((a, p) => a + p.score, 0) / v.length : 0; };
+
+function render() {
+  document.documentElement.lang = S.lang === "pt" ? "pt-PT" : "en";
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
+  document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === S.lang)));
+  const data = S.market;
+  if (!data) return;
+  const slots = data.slots;
+  if (S.sel >= slots.length) S.sel = 0;
+  $("tacticName").textContent = data.tactic.name;
+  $("mentality").textContent = S.lang === "pt" ? (MENT_PT[data.tactic.mentality] || data.tactic.mentality) : data.tactic.mentality;
+
+  const { xi, placed } = buildXi(S.ovr);
+  const base = buildXi({}).xi;
+  const simName = {};
+  for (const i of Object.keys(S.ovr)) simName[S.ovr[i].name] = true;
+
+  // pitch
+  const seen = {};
+  $("slots").replaceChildren(...slots.map((s, i) => {
+    const [x0, y] = COORD[s.position] || [50, 50];
+    const dup = (seen[s.position] = (seen[s.position] || 0) + 1) - 1;
+    const x = x0 + (dup ? (dup % 2 ? 13 : -13) * Math.ceil(dup / 2) : 0);
+    const p = xi[i];
+    const best = s.players[0];
+    const up = p && best ? best.score - p.score : 0;
+    return h("button", {
+      type: "button", class: "slot" + (i === S.sel ? " on" : "") + (S.ovr[i] ? " sim" : ""), style: `left:${x}%;top:${y}%`,
+      "aria-pressed": String(i === S.sel), "aria-label": `${s.position}${p ? ": " + p.name + ", " + p.score.toFixed(1) : ""}`,
+      onclick: () => { S.sel = i; S.open = null; render(); },
+    },
+      h("span", { class: "dot" }, s.position),
+      p ? h("span", { class: "pill" }, h("span", { class: "nm" }, p.name.split(" ").pop()), " ", h("span", { class: "sc" }, p.score.toFixed(1))) : null,
+      up >= 0.05 ? h("span", { class: "up" }, "+" + up.toFixed(1)) : null);
+  }));
+
+  // summary
+  const simCount = Object.keys(S.ovr).length;
+  const avg = avgOf(xi), diff = avg - avgOf(base);
+  $("summary").replaceChildren(
+    h("span", { class: "muted" }, t("avg")),
+    h("span", { class: "avg" }, avg ? avg.toFixed(2) : "–"),
+    simCount ? h("span", { class: "diff", style: `color:${diff >= 0 ? "var(--good)" : "var(--accent)"}` }, `${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)} ${t("vsSuggested")}`) : null,
+    simCount ? h("span", { class: "simtxt" }, `${simCount} ${simCount === 1 ? t("change1") : t("changeN")}`) : null,
+    simCount ? h("button", { type: "button", class: "btn", onclick: () => { S.ovr = {}; render(); } }, t("reset")) : null);
+
+  // slot header
+  const s = slots[S.sel];
+  $("slotHead").replaceChildren(
+    h("div", { class: "top" }, h("span", { class: "slot-pos" }, s.position),
+      h("div", { class: "roles" }, h("b", null, roleText(s.ip)), h("span", { class: "muted" }, `${t("withoutBall")}: ${roleText(s.oop)}`))),
+    h("div", { class: "chips" }, h("span", { class: "muted", style: "font-size:12px;margin-right:4px" }, t("keyAttrs")),
+      s.key.map((k) => h("span", { class: "chip" }, attrName(k)))));
+
+  // tables
+  const starter = xi[S.sel];
+  const head = (cols) => cols.map(([k, right]) => h("span", { class: right ? "r" : null }, k === "#" ? "#" : t(k)));
+  $("squadHead").replaceChildren(...head([["#"], ["name"], ["age", 1], ["capa", 1], ["pos", 1], ["score"], ["value", 1]]));
+  $("marketHead").replaceChildren(...head([["#"], ["name"], ["age", 1], ["club"], ["capa", 1], ["pos", 1], ["score"], ["vs", 1], ["value", 1]]));
+
+  const row = (list, p, i) => {
+    const id = list + ":" + p.name + ":" + p.club;
+    const expanded = S.open === id;
+    const where = placed[p.name];
+    const here = !!starter && starter.name === p.name && where === s.position;
+    const tag = where ? h("span", { class: "tag" + (simName[p.name] ? " sim" : here ? " here" : "") },
+      (here ? t("starter") : `${t("starter")} · ${where}`) + (simName[p.name] ? ` (${t("sim")})` : "")) : null;
+    const d = starter ? p.score - starter.score : 0;
+    const isOvr = !!S.ovr[S.sel] && S.ovr[S.sel].name === p.name;
+    const cells = [
+      h("span", { class: "rank" }, i + 1),
+      h("span", { class: "name" }, h("b", null, p.name), tag),
+      h("span", { class: "r" }, p.age ?? "–"),
+      list === "mk" ? h("span", { class: "club" }, p.club) : null,
+      h("span", { class: "r" }, `${p.ca}/${p.pa}`),
+      h("span", { class: "r pos" + (p.pos >= 18 ? " hi" : "") }, p.pos),
+      h("span", { class: "score" }, h("span", { class: "bar", "aria-hidden": "true" }, h("span", { style: `width:${Math.max(0, Math.min(100, (p.score - 10) * 10))}%` })), h("b", null, p.score.toFixed(1))),
+      list === "mk" ? h("span", { class: "r delta" + (d >= 0.05 ? " up" : "") }, `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}`) : null,
+      h("span", { class: "r" }, money(p.value)),
+    ];
+    return h("div", { class: "item" },
+      h("button", { type: "button", class: "row grid", "aria-expanded": String(expanded), onclick: () => { S.open = expanded ? null : id; render(); } }, cells),
+      expanded ? h("div", { class: "detail" },
+        p.attrs.map((v, k) => h("span", { class: "attr" }, h("span", null, attrName(s.key[k])), h("b", { class: v >= 16 ? "hi" : v <= 10 ? "lo" : null }, v))),
+        h("button", {
+          type: "button", class: "place", disabled: !isOvr && here,
+          onclick: () => {
+            const n = { ...S.ovr };
+            if (isOvr) delete n[S.sel]; else n[S.sel] = p;
+            for (const k of Object.keys(n)) if (+k !== S.sel && n[k].name === p.name) delete n[k];
+            S.ovr = n; render();
+          },
+        }, isOvr ? t("remove") : here ? t("already") : `${t("placeAs")} ${s.position}`)) : null);
+  };
+
+  const team = $("team").value.trim();
+  const sq = S.squad ? S.squad.slots[S.sel] : null;
+  $("squadNote").textContent = sq ? t("squadNote")(team, sq.total, $("minPos").value || 15) : "";
+  $("squadRows").replaceChildren(...(!team ? [h("div", { class: "empty" }, t("noTeam"))]
+    : sq && sq.players.length ? sq.players.map((p, i) => row("sq", p, i)) : [h("div", { class: "empty" }, t("none"))]));
+
+  $("marketNote").textContent = t("marketNote")(s.total);
+  $("marketRows").replaceChildren(...(s.players.length ? s.players.map((p, i) => row("mk", p, i)) : [h("div", { class: "empty" }, t("none"))]));
+  $("marketFoot").textContent = t("showing")(s.players.length, s.total);
+}
+
+// ---------- wiring ----------
+let timer;
+const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 300); };
+$("tactic").addEventListener("change", () => { store.set("tactic", $("tactic").value); S.ovr = {}; S.open = null; refresh(); });
+$("team").addEventListener("input", () => { S.teamEdited = true; S.ovr = {}; later(); });
+for (const id of ["minPos", "maxAge", "minCa", "minPa", "maxValue"]) $(id).addEventListener("input", later);
+$("women").addEventListener("change", refresh);
+document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
+  S.lang = b.dataset.lang; store.set("lang", S.lang); if (S.status) setStatus(S.status); render();
+}));
+$("reload").addEventListener("click", async () => {
+  $("statusText").textContent = t("loading");
+  try { setStatus(await api("/api/load")); await refresh(); } catch (e) { $("status").className = "status err"; showError(e); }
+});
+
+(async function start() {
+  render();
+  $("statusText").textContent = t("loading");
+  try {
+    await loadTactics();
+    setStatus(await api("/api/status"));
+    await refresh();
+  } catch (e) { $("status").className = "status err"; showError(e); }
+})();
+</script>
+</body>
+</html>
