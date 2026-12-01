@@ -30,7 +30,7 @@ pub struct Tactic {
 
 type R<T> = Result<T, String>;
 
-fn le32(b: &[u8], o: usize) -> R<u32> {
+pub(crate) fn le32(b: &[u8], o: usize) -> R<u32> {
     b.get(o..o + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap())).ok_or("truncated".into())
 }
 fn le64(b: &[u8], o: usize) -> R<u64> {
@@ -73,21 +73,21 @@ impl Cursor<'_> {
         let n = self.int()?;
         if n > 10_000 { Err("bad catalog count".into()) } else { Ok(n) }
     }
-    /// Returns (offset, stored length, raw length) of the first `.tac` resource.
-    fn find_tac(&mut self) -> R<Option<(u64, u64, u64)>> {
+    /// Returns (offset, stored length, raw length) of the first resource with extension `ext`.
+    fn find(&mut self, ext: &str) -> R<Option<(u64, u64, u64)>> {
         let mut found = None;
         for _ in 0..self.count()? {
             let _base = self.string()?;
-            let ext = self.string()?;
+            let e = self.string()?;
             let (off, stored, raw) = (self.long()?, self.long()?, self.long()?);
             self.o += 16; // timestamps
-            if found.is_none() && ext.eq_ignore_ascii_case(".tac") {
+            if found.is_none() && e.eq_ignore_ascii_case(ext) {
                 found = Some((off, stored, raw));
             }
         }
         for _ in 0..self.count()? {
             self.string()?;
-            let child = self.find_tac()?;
+            let child = self.find(ext)?;
             found = found.or(child);
         }
         Ok(found)
@@ -95,6 +95,11 @@ impl Cursor<'_> {
 }
 
 pub fn parse_fmf(archive: &[u8]) -> R<Tactic> {
+    decode(&extract(archive, ".tac")?)
+}
+
+/// Decrypted, decompressed bytes of the first resource with extension `ext` (".tac", ".slf", ...).
+pub fn extract(archive: &[u8], ext: &str) -> R<Vec<u8>> {
     if archive.len() < DATA_OFFSET || !(archive.starts_with(AFE_MAGIC) || archive.starts_with(FMF_MAGIC)) {
         return Err("not an FM .fmf archive".into());
     }
@@ -105,23 +110,23 @@ pub fn parse_fmf(archive: &[u8]) -> R<Tactic> {
     let catalog = unzstd(&archive[catalog_at + CATALOG_MAGIC.len()..])?;
     let mut cursor = Cursor { b: &catalog, o: 0 };
     cursor.string()?; // root name
-    let (off, stored, raw) = cursor.find_tac()?.ok_or("FMF contains no tactic")?;
+    let (off, stored, raw) = cursor.find(ext)?.ok_or(format!("FMF contains no {ext} resource"))?;
     if raw > MAX_RESOURCE {
-        return Err("tactic resource too large".into());
+        return Err("resource too large".into());
     }
     let start = DATA_OFFSET + off as usize;
-    let res = archive.get(start..start + stored as usize).ok_or("tactic out of bounds")?;
-    // Plain "fmf." archives store the tactic as a bare zstd frame; "afe." ones encrypt it.
+    let res = archive.get(start..start + stored as usize).ok_or("resource out of bounds")?;
+    // Plain "fmf." archives store resources as bare zstd frames; "afe." ones encrypt them.
     if res.starts_with(ZSTD_MAGIC) {
-        return decode(&unzstd(res)?);
+        return unzstd(res);
     }
     let (key_len, iv_len) = (le32(res, 0)? as usize, le32(res, 4)? as usize);
     if key_len != 16 || iv_len != 16 || res.len() <= 40 {
-        return Err("unsupported tactic encryption header".into());
+        return Err("unsupported resource encryption header".into());
     }
     let mut data = res[40..].to_vec();
     ctr::Ctr128BE::<aes::Aes128>::new(res[8..24].into(), res[24..40].into()).apply_keystream(&mut data);
-    decode(&unzstd(&data)?)
+    unzstd(&data)
 }
 
 fn decode(b: &[u8]) -> R<Tactic> {

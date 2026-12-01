@@ -81,6 +81,8 @@ pub const ATTRIBUTES: [&str; 54] = [
 const ATTR_START: usize = 0x39;
 
 pub struct Player {
+    /// FM unique ID (what shortlists store).
+    pub uid: u32,
     pub name: String,
     pub club: String,
     pub age: Option<u16>,
@@ -263,7 +265,8 @@ fn decode(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<
         Some(gy - by - u16::from(gd < bd))
     })();
     let female = p.u8(person + GENDER_REL).is_some_and(|g| g & 0x10 != 0);
-    Some(Player { name, club, age, ca, pa, value, female, positions, attributes })
+    let uid = p.u32(person + 0x0C).filter(|&u| u != 0)?;
+    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes })
 }
 
 #[cfg(test)]

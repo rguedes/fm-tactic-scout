@@ -115,6 +115,20 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .place { margin-left: auto; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--sim); background: transparent; color: var(--sim); font-size: 12px; font-weight: 600; }
 .foot { padding: 10px 16px; font-size: 12px; color: var(--muted); }
 .empty { padding: 16px; color: var(--muted); font-size: 13px; }
+.addsl { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); font-size: 12px; font-weight: 600; }
+.addsl.in { border-color: var(--good); color: var(--good); }
+.sl { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sl .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sl ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 260px; overflow: auto; }
+.sl li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line2); font-size: 13px; }
+.sl li b { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl li .x { min-width: 32px; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 16px; }
+.sl li .x:hover { background: var(--panel2); color: var(--text); }
+.sl .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sl .actions .btn { min-height: 36px; }
+.sl .primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.sl .msg { font-size: 12px; color: var(--good); }
+.sl .msg.bad { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -149,6 +163,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
     </div>
     <div class="summary" id="summary"></div>
     <p class="note" data-t="pitchNote"></p>
+    <div class="card sl" id="shortlist"></div>
   </section>
 
   <section class="right" aria-label="Jogadores">
@@ -196,6 +211,9 @@ const T = {
     showing: (a, b) => `A mostrar ${a} de ${b.toLocaleString("pt-PT")}`,
     players: "jogadores", loading: "A ler a memória do FM27…", noTeam: "Indica a tua equipa para ver o plantel.", none: "Nenhum jogador passa os filtros.",
     noTactics: "Não encontrei táticas (.fmf) na pasta do FM27.",
+    shortlist: "Shortlist", slName: "Nome no FM", slEmpty: "Abre um jogador e carrega em “Adicionar à shortlist”.",
+    slAdd: "Adicionar à shortlist", slIn: "Na shortlist (remover)", slExport: "Exportar para o FM", slClear: "Limpar", remove1: "Remover",
+    slSaved: (f) => `Gravada em shortlists\${f}. No FM, importa-a no ecrã de shortlists.`,
   },
   en: {
     tactic: "Tactic", myTeam: "My team", minPos: "Min. familiarity", reload: "Reload memory",
@@ -209,6 +227,9 @@ const T = {
     showing: (a, b) => `Showing ${a} of ${b.toLocaleString("en-GB")}`,
     players: "players", loading: "Reading FM27 memory…", noTeam: "Enter your team to see the squad.", none: "No players match the filters.",
     noTactics: "No tactics (.fmf) found in the FM27 folder.",
+    shortlist: "Shortlist", slName: "Name in FM", slEmpty: "Open a player and press “Add to shortlist”.",
+    slAdd: "Add to shortlist", slIn: "In shortlist (remove)", slExport: "Export to FM", slClear: "Clear", remove1: "Remove",
+    slSaved: (f) => `Saved to shortlists\${f}. Import it from FM's shortlist screen.`,
   },
 };
 const ATTR_PT = {
@@ -259,7 +280,8 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* per-viewer convenience only */ } },
 };
-const S = { lang: store.get("lang") === "en" ? "en" : "pt", status: null, squad: null, market: null, sel: 1, open: null, ovr: {}, teamEdited: false };
+const loadList = () => { try { const v = JSON.parse(store.get("shortlist") || "[]"); return Array.isArray(v) ? v.filter((p) => p && p.uid) : []; } catch { return []; } };
+const S = { list: loadList(), slName: store.get("shortlistName") || "FM Tactic Scout", slMsg: null, lang: store.get("lang") === "en" ? "en" : "pt", status: null, squad: null, market: null, sel: 1, open: null, ovr: {}, teamEdited: false };
 const $ = (id) => document.getElementById(id);
 const t = (k) => T[S.lang][k];
 const attrName = (k) => S.lang === "pt" && ATTR_PT[k] ? ATTR_PT[k] : k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ (Of|The|On)\b/g, (m) => m.toLowerCase());
@@ -373,6 +395,7 @@ function render() {
   document.documentElement.lang = S.lang === "pt" ? "pt-PT" : "en";
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
   document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === S.lang)));
+  renderList();
   const data = S.market;
   if (!data) return;
   const slots = data.slots;
@@ -452,8 +475,12 @@ function render() {
       h("button", { type: "button", class: "row grid", "aria-expanded": String(expanded), onclick: () => { S.open = expanded ? null : id; render(); } }, cells),
       expanded ? h("div", { class: "detail" },
         p.attrs.map((v, k) => h("span", { class: "attr" }, h("span", null, attrName(s.key[k])), h("b", { class: v >= 16 ? "hi" : v <= 10 ? "lo" : null }, v))),
+        (() => {
+          const inList = S.list.some((x) => x.uid === p.uid);
+          return h("button", { type: "button", class: "addsl" + (inList ? " in" : ""), style: "margin-left:auto", onclick: () => toggleList(p) }, inList ? t("slIn") : t("slAdd"));
+        })(),
         h("button", {
-          type: "button", class: "place", disabled: !isOvr && here,
+          type: "button", class: "place", style: "margin-left:0", disabled: !isOvr && here,
           onclick: () => {
             const n = { ...S.ovr };
             if (isOvr) delete n[S.sel]; else n[S.sel] = p;
@@ -472,6 +499,39 @@ function render() {
   $("marketNote").textContent = t("marketNote")(s.total);
   $("marketRows").replaceChildren(...(s.players.length ? s.players.map((p, i) => row("mk", p, i)) : [h("div", { class: "empty" }, t("none"))]));
   $("marketFoot").textContent = t("showing")(s.players.length, s.total);
+}
+
+// ---------- shortlist ----------
+function saveList() { store.set("shortlist", JSON.stringify(S.list)); }
+function toggleList(p) {
+  S.list = S.list.some((x) => x.uid === p.uid) ? S.list.filter((x) => x.uid !== p.uid)
+    : [...S.list, { uid: p.uid, name: p.name, club: p.club, age: p.age, ca: p.ca, pa: p.pa }];
+  S.slMsg = null; saveList(); render();
+}
+async function exportList() {
+  const body = new URLSearchParams({ name: S.slName.trim(), ids: S.list.map((x) => x.uid).join(",") });
+  try {
+    const res = await fetch("/api/shortlist", { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+    const out = await res.json();
+    if (!res.ok || out.error) throw new Error(out.error || res.statusText);
+    S.slMsg = { ok: true, text: t("slSaved")(out.file) };
+  } catch (e) { S.slMsg = { ok: false, text: String(e.message || e) }; }
+  renderList();
+}
+function renderList() {
+  const nameInput = h("input", { class: "field", type: "text", value: S.slName, "aria-label": t("slName"), style: "width:100%" });
+  nameInput.addEventListener("input", () => { S.slName = nameInput.value; store.set("shortlistName", S.slName); });
+  $("shortlist").replaceChildren(
+    h("div", { class: "head" }, h("h2", null, `${t("shortlist")} (${S.list.length})`)),
+    h("label", { class: "muted", style: "display:flex;flex-direction:column;gap:4px;font-size:12px" }, t("slName"), nameInput),
+    S.list.length ? h("ul", null, S.list.map((x) => h("li", null,
+      h("b", null, x.name), h("span", { class: "muted", style: "font-size:12px" }, `${x.age ?? "–"} · ${x.club || "–"} · ${x.ca}/${x.pa}`),
+      h("button", { type: "button", class: "x", "aria-label": `${t("remove1")} ${x.name}`, onclick: () => toggleList(x) }, "×"))))
+      : h("p", { class: "note" }, t("slEmpty")),
+    h("div", { class: "actions" },
+      h("button", { type: "button", class: "btn primary", disabled: !S.list.length || !S.slName.trim(), onclick: exportList }, t("slExport")),
+      h("button", { type: "button", class: "btn", disabled: !S.list.length, onclick: () => { S.list = []; S.slMsg = null; saveList(); render(); } }, t("slClear"))),
+    S.slMsg ? h("p", { class: "msg" + (S.slMsg.ok ? "" : " bad"), role: "status" }, S.slMsg.text) : null);
 }
 
 // ---------- wiring ----------

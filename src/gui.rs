@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 const PAGE: &str = include_str!("ui.html");
 const MAX_TACTIC_BYTES: u64 = 1 << 20;
+const MAX_BODY_BYTES: usize = 256 * 1024;
 
 struct State {
     players: Vec<fm::Player>,
@@ -33,24 +34,88 @@ pub fn serve(port: u16, open_browser: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn tactics_dir() -> PathBuf {
+fn fm_dir(sub: &str) -> PathBuf {
     PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default())
-        .join("Documents/Sports Interactive/Football Manager 27/tactics")
+        .join("Documents/Sports Interactive/Football Manager 27")
+        .join(sub)
+}
+
+fn tactics_dir() -> PathBuf {
+    fm_dir("tactics")
+}
+
+/// Writes `<name>.fmf` into FM27's shortlists folder; never overwrites an existing file.
+fn save_shortlist(params: &[(String, String)]) -> Result<String, String> {
+    let name = param(params, "name").trim();
+    let ids: Vec<u32> = param(params, "ids")
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().parse::<u32>().map_err(|_| format!("invalid player id: {s}")))
+        .collect::<Result<_, _>>()?;
+    let dir = fm_dir("shortlists");
+    // Reuse the format version of a shortlist the installed game wrote.
+    let version = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("fmf")))
+        .filter(|e| e.metadata().is_ok_and(|m| m.len() <= MAX_TACTIC_BYTES))
+        .find_map(|e| std::fs::read(e.path()).ok().and_then(|b| crate::shortlist::read(&b).ok()))
+        .map_or(crate::shortlist::FALLBACK_VERSION, |(_, v, _)| v);
+    let bytes = crate::shortlist::write(name, &ids, version)?;
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .take(100)
+        .collect();
+    let safe = safe.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if safe.is_empty() {
+        return Err("invalid shortlist name".into());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for n in 1..100 {
+        let file = if n == 1 { format!("{safe}.fmf") } else { format!("{safe} ({n}).fmf") };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&file)) {
+            Ok(mut f) => {
+                f.write_all(&bytes).map_err(|e| format!("{file}: {e}"))?;
+                return Ok(format!("{{\"file\":{},\"players\":{}}}", js(&file), ids.len()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{file}: {e}")),
+        }
+    }
+    Err("too many shortlists with this name".into())
 }
 
 fn handle(stream: TcpStream, st: &mut State) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request = String::new();
     (&mut reader).take(8192).read_line(&mut request)?;
+    let mut content_length = 0usize;
     for _ in 0..100 {
         let mut header = String::new();
         if (&mut reader).take(8192).read_line(&mut header)? <= 2 {
             break;
         }
+        if let Some((k, v)) = header.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                content_length = v.trim().parse().unwrap_or(0);
+            }
+        }
     }
-    let target = request.split_whitespace().nth(1).unwrap_or("/");
+    let mut parts = request.split_whitespace();
+    let method = parts.next().unwrap_or("GET");
+    let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let params = parse_query(query);
+    let mut params = parse_query(query);
+    if method == "POST" {
+        if content_length > MAX_BODY_BYTES {
+            return respond(stream, "413 Payload Too Large", "text/plain", "body too large");
+        }
+        let mut body = vec![0u8; content_length];
+        reader.read_exact(&mut body)?;
+        params.extend(parse_query(&String::from_utf8_lossy(&body)));
+    }
 
     let result = match path {
         "/" => return respond(stream, "200 OK", "text/html; charset=utf-8", PAGE),
@@ -59,6 +124,7 @@ fn handle(stream: TcpStream, st: &mut State) -> std::io::Result<()> {
         "/api/status" if !st.players.is_empty() => Ok(status_json(st)),
         "/api/status" => load(st),
         "/api/rank" => rank_all(st, &params),
+        "/api/shortlist" if method == "POST" => save_shortlist(&params),
         _ => return respond(stream, "404 Not Found", "text/plain", "not found"),
     };
     match result {
@@ -160,7 +226,8 @@ fn rank_all(st: &mut State, params: &[(String, String)]) -> Result<String, Strin
                 .map(|(score, rating, p)| {
                     let attrs: Vec<String> = key.iter().map(|a| p.attributes[*a].to_string()).collect();
                     format!(
-                        "{{\"name\":{},\"age\":{},\"club\":{},\"ca\":{},\"pa\":{},\"pos\":{},\"score\":{:.1},\"value\":{},\"attrs\":[{}]}}",
+                        "{{\"uid\":{},\"name\":{},\"age\":{},\"club\":{},\"ca\":{},\"pa\":{},\"pos\":{},\"score\":{:.1},\"value\":{},\"attrs\":[{}]}}",
+                        p.uid,
                         js(&p.name),
                         p.age.map_or("null".into(), |a| a.to_string()),
                         js(&p.club),

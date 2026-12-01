@@ -2,6 +2,7 @@ mod fm;
 mod gui;
 mod mem;
 mod roles;
+mod shortlist;
 mod tactic;
 
 use std::process::ExitCode;
