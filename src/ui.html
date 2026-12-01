@@ -306,6 +306,9 @@ function h(tag, props, ...kids) {
   return el;
 }
 
+// replaceChildren() would print null/false as text; drop them first.
+function fill(el, ...kids) { el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false)); }
+
 // ---------- api ----------
 async function api(path) {
   const res = await fetch(path, { cache: "no-store" });
@@ -410,7 +413,7 @@ function render() {
 
   // pitch
   const seen = {};
-  $("slots").replaceChildren(...slots.map((s, i) => {
+  fill($("slots"), ...slots.map((s, i) => {
     const [x0, y] = COORD[s.position] || [50, 50];
     const dup = (seen[s.position] = (seen[s.position] || 0) + 1) - 1;
     const x = x0 + (dup ? (dup % 2 ? 13 : -13) * Math.ceil(dup / 2) : 0);
@@ -430,7 +433,7 @@ function render() {
   // summary
   const simCount = Object.keys(S.ovr).length;
   const avg = avgOf(xi), diff = avg - avgOf(base);
-  $("summary").replaceChildren(
+  fill($("summary"), 
     h("span", { class: "muted" }, t("avg")),
     h("span", { class: "avg" }, avg ? avg.toFixed(2) : "–"),
     simCount ? h("span", { class: "diff", style: `color:${diff >= 0 ? "var(--good)" : "var(--accent)"}` }, `${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)} ${t("vsSuggested")}`) : null,
@@ -439,7 +442,7 @@ function render() {
 
   // slot header
   const s = slots[S.sel];
-  $("slotHead").replaceChildren(
+  fill($("slotHead"), 
     h("div", { class: "top" }, h("span", { class: "slot-pos" }, s.position),
       h("div", { class: "roles" }, h("b", null, roleText(s.ip)), h("span", { class: "muted" }, `${t("withoutBall")}: ${roleText(s.oop)}`))),
     h("div", { class: "chips" }, h("span", { class: "muted", style: "font-size:12px;margin-right:4px" }, t("keyAttrs")),
@@ -448,8 +451,8 @@ function render() {
   // tables
   const starter = xi[S.sel];
   const head = (cols) => cols.map(([k, right]) => h("span", { class: right ? "r" : null }, k === "#" ? "#" : t(k)));
-  $("squadHead").replaceChildren(...head([["#"], ["name"], ["age", 1], ["capa", 1], ["pos", 1], ["score"], ["value", 1]]));
-  $("marketHead").replaceChildren(...head([["#"], ["name"], ["age", 1], ["club"], ["capa", 1], ["pos", 1], ["score"], ["vs", 1], ["value", 1]]));
+  fill($("squadHead"), ...head([["#"], ["name"], ["age", 1], ["capa", 1], ["pos", 1], ["score"], ["value", 1]]));
+  fill($("marketHead"), ...head([["#"], ["name"], ["age", 1], ["club"], ["capa", 1], ["pos", 1], ["score"], ["vs", 1], ["value", 1]]));
 
   const row = (list, p, i) => {
     const id = list + ":" + p.name + ":" + p.club;
@@ -493,11 +496,11 @@ function render() {
   const team = $("team").value.trim();
   const sq = S.squad ? S.squad.slots[S.sel] : null;
   $("squadNote").textContent = sq ? t("squadNote")(team, sq.total, $("minPos").value || 15) : "";
-  $("squadRows").replaceChildren(...(!team ? [h("div", { class: "empty" }, t("noTeam"))]
+  fill($("squadRows"), ...(!team ? [h("div", { class: "empty" }, t("noTeam"))]
     : sq && sq.players.length ? sq.players.map((p, i) => row("sq", p, i)) : [h("div", { class: "empty" }, t("none"))]));
 
   $("marketNote").textContent = t("marketNote")(s.total);
-  $("marketRows").replaceChildren(...(s.players.length ? s.players.map((p, i) => row("mk", p, i)) : [h("div", { class: "empty" }, t("none"))]));
+  fill($("marketRows"), ...(s.players.length ? s.players.map((p, i) => row("mk", p, i)) : [h("div", { class: "empty" }, t("none"))]));
   $("marketFoot").textContent = t("showing")(s.players.length, s.total);
 }
 
@@ -521,7 +524,7 @@ async function exportList() {
 function renderList() {
   const nameInput = h("input", { class: "field", type: "text", value: S.slName, "aria-label": t("slName"), style: "width:100%" });
   nameInput.addEventListener("input", () => { S.slName = nameInput.value; store.set("shortlistName", S.slName); });
-  $("shortlist").replaceChildren(
+  fill($("shortlist"), 
     h("div", { class: "head" }, h("h2", null, `${t("shortlist")} (${S.list.length})`)),
     h("label", { class: "muted", style: "display:flex;flex-direction:column;gap:4px;font-size:12px" }, t("slName"), nameInput),
     S.list.length ? h("ul", null, S.list.map((x) => h("li", null,
