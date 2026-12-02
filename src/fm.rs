@@ -253,7 +253,8 @@ fn decode(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<
         .and_then(club_name)
         .or_else(|| playing.and_then(club_name))
         .unwrap_or_default();
-    let value = if club.is_empty() { 0 } else { p.u32(at(person, VALUE_REL)).unwrap_or(0) };
+    // u32::MAX marks a player FM hasn't valued yet (e.g. a fresh youth intake): treat as unknown.
+    let value = if club.is_empty() { 0 } else { p.u32(at(person, VALUE_REL)).filter(|&v| v != u32::MAX).unwrap_or(0) };
     let age = (|| {
         let (gy, gd) = date?;
         let bd = p.u16(person + DOB_REL as u64)? & 0x1FF;
