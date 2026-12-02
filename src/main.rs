@@ -1,5 +1,6 @@
 mod fm;
 mod gui;
+mod history;
 mod mem;
 mod roles;
 mod shortlist;
@@ -23,8 +24,12 @@ Options:
   --max-value N    maximum asking value
   --club TEXT      only clubs whose name contains TEXT (e.g. your own club)
   --women          rank women's football players instead of men's
+  --future         rank by the projected role score at PCA (Fut column; needs a --compare first)
   --player NAME    show attributes, positions and per-slot fit of players matching NAME
-  --tactic-only    just print the tactic slots, without reading FM";
+  --tactic-only    just print the tactic slots, without reading FM
+  --snapshot FILE  save every player of the loaded save to FILE (TSV), no tactic needed
+  --compare FILE   compare an old snapshot with the loaded save: how youngsters reached their PA
+                   (uses --max-age, default 19, --min-pa, --min-ca, --women, --top)";
 
 pub(crate) struct Filters {
     pub(crate) top: usize,
@@ -37,6 +42,8 @@ pub(crate) struct Filters {
     /// Leave out players of this club (folded), e.g. your own when searching the market.
     pub(crate) exclude: Option<String>,
     pub(crate) women: bool,
+    /// Rank by the projected role score at PCA instead of today's.
+    pub(crate) future: bool,
 }
 
 fn main() -> ExitCode {
@@ -56,7 +63,9 @@ fn run() -> Result<(), String> {
     let mut player_query: Option<String> = None;
     let mut gui_port: Option<u16> = None;
     let mut no_browser = false;
-    let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false };
+    let mut snapshot: Option<String> = None;
+    let mut compare: Option<String> = None;
+    let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false, future: false };
     while let Some(a) = args.next() {
         let mut num = |name: &str| -> Result<u32, String> {
             args.next().and_then(|v| v.parse().ok()).ok_or(format!("{name} needs a number"))
@@ -73,7 +82,10 @@ fn run() -> Result<(), String> {
             "--port" => gui_port = Some(num("--port")? as u16),
             "--no-browser" => no_browser = true,
             "--tactic-only" => tactic_only = true,
+            "--snapshot" => snapshot = Some(args.next().ok_or("--snapshot needs a file")?),
+            "--compare" => compare = Some(args.next().ok_or("--compare needs a file")?),
             "--women" => f.women = true,
+            "--future" => f.future = true,
             "--player" => player_query = Some(fold(&args.next().ok_or("--player needs a name")?)),
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -85,6 +97,16 @@ fn run() -> Result<(), String> {
     }
     if let Some(port) = gui_port {
         return gui::serve(port, !no_browser);
+    }
+    if snapshot.is_some() || compare.is_some() {
+        let (players, save) = read_fm()?;
+        if let Some(file) = &snapshot {
+            history::snapshot(&players, save.date, file)?;
+        }
+        if let Some(file) = &compare {
+            history::compare(file, &players, save.date, &f)?;
+        }
+        return Ok(());
     }
     let path = path.ok_or(USAGE)?;
 
@@ -125,17 +147,19 @@ Read {} players in {:.1}s{}{}",
         let mut key: Vec<_> = weights.iter().filter(|(_, w)| **w == 2).map(|(a, _)| fm::ATTRIBUTES[*a]).collect();
         key.sort();
         println!("    key: {}", key.join(", "));
-        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>5} {:>7}", "#", "Name", "Age", "Club", "CA/PA", "Pos", "Score", "Value");
+        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5} {:>5} {:>7}", "#", "Name", "Age", "Club", "CA/PA", "PCA", "Pos", "Score", "Fut", "Value");
         for (n, (score, rating, p)) in ranked.iter().take(f.top).enumerate() {
             println!(
-                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>5.1} {:>7}",
+                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5.1} {:>5} {:>7}",
                 n + 1,
                 cut(&p.name, 26),
                 p.age.map_or("-".into(), |a| a.to_string()),
                 cut(&p.club, 24),
                 format!("{}/{}", p.ca, p.pa),
+                pca(p),
                 rating,
                 score,
+                future_score(p, &weights).map_or("-".into(), |s| format!("{s:.1}")),
                 money(p.value)
             );
         }
@@ -168,8 +192,32 @@ pub(crate) fn rank<'a>(
         .map(|p| (roles::score(&p.attributes, weights), pos.map_or(20, |i| p.positions[i]), p))
         .filter(|&(_, rating, _)| rating >= f.min_pos)
         .collect();
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.2.ca.cmp(&a.2.ca)));
+    if f.future {
+        ranked.sort_by_cached_key(|&(score, _, p)| std::cmp::Reverse((future_score(p, weights).unwrap_or(score) * 100.0) as i32));
+    } else {
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.2.ca.cmp(&a.2.ca)));
+    }
     ranked
+}
+
+/// Role score with the attributes the player should have at his PCA (None until `--compare` saved a growth table).
+pub(crate) fn future_score(p: &fm::Player, weights: &roles::Weights) -> Option<f32> {
+    history::growth().map(|g| roles::score(&history::project(p, pca(p), g), weights))
+}
+
+/// PCA (projected current ability): expected CA about 4 years from now.
+/// Share of the PA-CA gap a player closes, fitted with `--compare` on this career's 2032/2035/2038
+/// snapshots (R² ~0.15, mean error ~9 CA: a ranking aid, not a promise) and interpolated to 4 years.
+// ponytail: hardcoded fit for one career; refit from new snapshots if the save or FM version changes.
+pub(crate) fn pca(p: &fm::Player) -> i16 {
+    let gap = (p.pa - p.ca) as f32;
+    let Some(age) = p.age.filter(|a| *a <= 21) else { return p.ca };
+    if gap <= 0.0 {
+        return p.ca;
+    }
+    let det = p.attributes[fm::ATTRIBUTES.iter().position(|a| *a == "Determination").unwrap()] as f32;
+    let closed = 1.616 - 0.0034 * gap - 0.0866 * age as f32 + 0.0124 * det + 0.0039 * p.ca as f32;
+    p.ca + (closed.clamp(0.0, 1.0) * gap).round() as i16
 }
 
 fn keep(p: &fm::Player, f: &Filters) -> bool {
@@ -189,7 +237,7 @@ fn slot_label(ip: &tactic::Role, oop: &tactic::Role) -> String {
     format!("{:<4} {} / {}", ip.position, role(ip), role(oop))
 }
 
-fn cut(s: &str, n: usize) -> String {
+pub(crate) fn cut(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { s.chars().take(n - 1).collect::<String>() + "~" }
 }
 
@@ -222,12 +270,13 @@ fn show_players(players: &[fm::Player], query: &str, tactic: &tactic::Tactic, ca
     }
     for p in found.iter().take(5) {
         println!(
-            "\n{} | {} | age {} | CA {} / PA {} | value {}",
+            "\n{} | {} | age {} | CA {} / PA {} | PCA {} | value {}",
             p.name,
             if p.club.is_empty() { "free agent" } else { &p.club },
             p.age.map_or("-".into(), |a| a.to_string()),
             p.ca,
             p.pa,
+            pca(p),
             money(p.value)
         );
         let positions: Vec<_> = fm::POSITIONS
@@ -283,6 +332,19 @@ pub(crate) fn fold(s: &str) -> String {
             other => other,
         })
         .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn pca_projects_between_ca_and_pa() {
+    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54] };
+    let young = pca(&p);
+    assert!(young > 120 && young < 186, "{young}");
+    p.age = Some(30);
+    assert_eq!(pca(&p), 120);
+    p.age = Some(17);
+    p.ca = 190;
+    assert_eq!(pca(&p), 190); // CA above PA: no growth
 }
 
 #[cfg(test)]

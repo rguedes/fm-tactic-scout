@@ -84,8 +84,8 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .tbl { min-width: 520px; }
 .market .tbl { min-width: 660px; }
 .grid { display: grid; gap: 10px; align-items: center; padding: 11px 16px; }
-.squad .grid { grid-template-columns: 22px minmax(0, 1fr) 40px 72px 36px 120px 62px; }
-.market .grid { grid-template-columns: 22px minmax(0, 1.4fr) 40px minmax(0, 1fr) 72px 36px 110px 52px 62px; }
+.squad .grid { grid-template-columns: 22px minmax(0, 1fr) 40px 72px 40px 36px 120px 44px 62px; }
+.market .grid { grid-template-columns: 22px minmax(0, 1.4fr) 40px minmax(0, 1fr) 72px 40px 36px 110px 44px 52px 62px; }
 .thead { padding-top: 8px; padding-bottom: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .r { text-align: right; }
@@ -184,6 +184,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
           <label><span data-t="minPa"></span><input class="field" type="number" id="minPa" min="1" max="200"></label>
           <label><span data-t="maxValue"></span><input class="field" type="number" id="maxValue" min="0" step="0.5"></label>
           <label class="check"><input type="checkbox" id="women"><span data-t="women"></span></label>
+          <label class="check"><input type="checkbox" id="future"><span data-t="future"></span></label>
         </form>
         <div class="scroll"><div class="tbl">
           <div class="grid thead" id="marketHead"></div>
@@ -201,9 +202,9 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 const T = {
   pt: {
     tactic: "Tática", myTeam: "A minha equipa", minPos: "Familiaridade mín.", reload: "Reler memória",
-    squad: "O meu plantel", market: "Mercado", maxAge: "Idade máx.", minCa: "CA mín.", minPa: "PA mín.", maxValue: "Valor máx. M€", women: "Futebol feminino",
+    squad: "O meu plantel", market: "Mercado", maxAge: "Idade máx.", minCa: "CA mín.", minPa: "PA mín.", maxValue: "Valor máx. M€", women: "Futebol feminino", future: "Ordenar pelo futuro (PCA)", fut: "Futuro", futHint: "Pontuação no papel com os atributos previstos no PCA",
     pitchNote: "11 sugerido a partir do teu plantel: em cada posição, o melhor jogador que ainda não esteja noutra. A verde, quanto o melhor do mercado melhora o titular. A azul, jogadores que puseste no 11 para simular.",
-    name: "Nome", age: "Idade", club: "Clube", capa: "CA/PA", pos: "Pos.", score: "Pontuação", vs: "vs tit.", value: "Valor",
+    name: "Nome", age: "Idade", club: "Clube", capa: "CA/PA", pca: "PCA", pcaHint: "CA previsto daqui a ~4 anos (histórico desta carreira)", pos: "Pos.", score: "Pontuação", vs: "vs tit.", value: "Valor",
     withoutBall: "Sem bola", keyAttrs: "Atributos-chave", avg: "Média do 11", vsSuggested: "vs sugerido", reset: "Repor 11 sugerido",
     change1: "alteração", changeN: "alterações", starter: "Titular", sim: "sim.", placeAs: "Pôr no 11 como", remove: "Tirar do 11", already: "Já é titular aqui",
     squadNote: (club, n, min) => `${club} · ${n} jogadores com familiaridade ≥ ${min}`,
@@ -217,9 +218,9 @@ const T = {
   },
   en: {
     tactic: "Tactic", myTeam: "My team", minPos: "Min. familiarity", reload: "Reload memory",
-    squad: "My squad", market: "Market", maxAge: "Max age", minCa: "Min CA", minPa: "Min PA", maxValue: "Max value M€", women: "Women's football",
+    squad: "My squad", market: "Market", maxAge: "Max age", minCa: "Min CA", minPa: "Min PA", maxValue: "Max value M€", women: "Women's football", future: "Rank by future (PCA)", fut: "Future", futHint: "Role score with the attributes projected at PCA",
     pitchNote: "Suggested XI from your squad: for each position, the best player not already used elsewhere. In green, how much the best market option improves the starter. In blue, players you placed in the XI to simulate.",
-    name: "Name", age: "Age", club: "Club", capa: "CA/PA", pos: "Pos.", score: "Score", vs: "vs XI", value: "Value",
+    name: "Name", age: "Age", club: "Club", capa: "CA/PA", pca: "PCA", pcaHint: "Projected CA in ~4 years (from this career's history)", pos: "Pos.", score: "Score", vs: "vs XI", value: "Value",
     withoutBall: "Out of possession", keyAttrs: "Key attributes", avg: "XI average", vsSuggested: "vs suggested", reset: "Reset suggested XI",
     change1: "change", changeN: "changes", starter: "Starter", sim: "sim.", placeAs: "Put in XI as", remove: "Remove from XI", already: "Already starts here",
     squadNote: (club, n, min) => `${club} · ${n} players with familiarity ≥ ${min}`,
@@ -342,7 +343,7 @@ async function refresh() {
   if (!file) return;
   const my = ++seq;
   const team = $("team").value.trim();
-  const common = new URLSearchParams({ file, min_pos: $("minPos").value || "15", women: $("women").checked ? "1" : "0" });
+  const common = new URLSearchParams({ file, min_pos: $("minPos").value || "15", women: $("women").checked ? "1" : "0", future: $("future").checked ? "1" : "0" });
   const m = new URLSearchParams(common);
   m.set("top", "30");
   if (team) m.set("exclude", team);
@@ -451,8 +452,8 @@ function render() {
   // tables
   const starter = xi[S.sel];
   const head = (cols) => cols.map(([k, right]) => h("span", { class: right ? "r" : null }, k === "#" ? "#" : t(k)));
-  fill($("squadHead"), ...head([["#"], ["name"], ["age", 1], ["capa", 1], ["pos", 1], ["score"], ["value", 1]]));
-  fill($("marketHead"), ...head([["#"], ["name"], ["age", 1], ["club"], ["capa", 1], ["pos", 1], ["score"], ["vs", 1], ["value", 1]]));
+  fill($("squadHead"), ...head([["#"], ["name"], ["age", 1], ["capa", 1], ["pca", 1], ["pos", 1], ["score"], ["fut", 1], ["value", 1]]));
+  fill($("marketHead"), ...head([["#"], ["name"], ["age", 1], ["club"], ["capa", 1], ["pca", 1], ["pos", 1], ["score"], ["fut", 1], ["vs", 1], ["value", 1]]));
 
   const row = (list, p, i) => {
     const id = list + ":" + p.name + ":" + p.club;
@@ -469,8 +470,10 @@ function render() {
       h("span", { class: "r" }, p.age ?? "–"),
       list === "mk" ? h("span", { class: "club" }, p.club) : null,
       h("span", { class: "r" }, `${p.ca}/${p.pa}`),
+      h("span", { class: "r", title: t("pcaHint") }, p.pca),
       h("span", { class: "r pos" + (p.pos >= 18 ? " hi" : "") }, p.pos),
       h("span", { class: "score" }, h("span", { class: "bar", "aria-hidden": "true" }, h("span", { style: `width:${Math.max(0, Math.min(100, (p.score - 10) * 10))}%` })), h("b", null, p.score.toFixed(1))),
+      h("span", { class: "r", title: t("futHint") }, p.fut == null ? "–" : p.fut.toFixed(1)),
       list === "mk" ? h("span", { class: "r delta" + (d >= 0.05 ? " up" : "") }, `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}`) : null,
       h("span", { class: "r" }, money(p.value)),
     ];
@@ -544,6 +547,7 @@ $("tactic").addEventListener("change", () => { store.set("tactic", $("tactic").v
 $("team").addEventListener("input", () => { S.teamEdited = true; S.ovr = {}; later(); });
 for (const id of ["minPos", "maxAge", "minCa", "minPa", "maxValue"]) $(id).addEventListener("input", later);
 $("women").addEventListener("change", refresh);
+$("future").addEventListener("change", refresh);
 document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
   S.lang = b.dataset.lang; store.set("lang", S.lang); if (S.status) setStatus(S.status); render();
 }));

@@ -211,6 +211,7 @@ fn rank_all(st: &mut State, params: &[(String, String)]) -> Result<String, Strin
         club: (!club.is_empty()).then_some(club),
         exclude: (!exclude.is_empty()).then_some(exclude),
         women: get("women") == "1",
+        future: get("future") == "1",
     };
     let slots: Vec<String> = tactic
         .slots
@@ -226,15 +227,17 @@ fn rank_all(st: &mut State, params: &[(String, String)]) -> Result<String, Strin
                 .map(|(score, rating, p)| {
                     let attrs: Vec<String> = key.iter().map(|a| p.attributes[*a].to_string()).collect();
                     format!(
-                        "{{\"uid\":{},\"name\":{},\"age\":{},\"club\":{},\"ca\":{},\"pa\":{},\"pos\":{},\"score\":{:.1},\"value\":{},\"attrs\":[{}]}}",
+                        "{{\"uid\":{},\"name\":{},\"age\":{},\"club\":{},\"ca\":{},\"pa\":{},\"pca\":{},\"pos\":{},\"score\":{:.1},\"fut\":{},\"value\":{},\"attrs\":[{}]}}",
                         p.uid,
                         js(&p.name),
                         p.age.map_or("null".into(), |a| a.to_string()),
                         js(&p.club),
                         p.ca,
                         p.pa,
+                        crate::pca(p),
                         rating,
                         score,
+                        crate::future_score(p, &weights).map_or("null".into(), |s| format!("{s:.1}")),
                         p.value,
                         attrs.join(",")
                     )
