@@ -94,6 +94,9 @@ pub struct Player {
     pub attributes: [u8; 54],
     /// Hidden personality, 1-20, in `PERSONALITY` order.
     pub personality: [u8; 8],
+    /// Weekly wage (contract +0x20) and contract end (contract +0x48), when under contract.
+    pub wage: u32,
+    pub contract_end: Option<GameDate>,
 }
 
 /// Hidden personality block at person +0x70 (players and staff; fm-editor / Jackhamerp24 offsets).
@@ -262,12 +265,15 @@ fn decode(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<
         .or_else(|| playing.and_then(|c| club_name(p, c)))
         .unwrap_or_default();
     // u32::MAX marks a player FM hasn't valued yet (e.g. a fresh youth intake): treat as unknown.
-    let value = if club.is_empty() { 0 } else { p.u32(at(person, VALUE_REL)).filter(|&v| v != u32::MAX).unwrap_or(0) };
+    let value = if club.is_empty() { 0 } else { p.u32(at(person, VALUE_REL)).filter(|&v| v != u32::MAX).map_or(0, |v| (v as f64 * EUR_PER_GBP) as u32) };
     let age = person_age(p, person, date);
     let female = p.u8(person + GENDER_REL).is_some_and(|g| g & 0x10 != 0);
     let uid = p.u32(person + 0x0C).filter(|&u| u != 0)?;
     let personality = personality(p, person);
-    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes, personality })
+    let deal = contract(p, person).filter(|_| !club.is_empty());
+    let wage = deal.and_then(|c| p.i32(c + 0x20)).filter(|w| *w > 0).map_or(0, |w| (w as f64 * EUR_PER_GBP) as u32);
+    let contract_end = deal.and_then(|c| packed_date(p, c + 0x48));
+    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes, personality, wage, contract_end })
 }
 
 // Person-block fields shared by players and staff (the PERSON pointer of either).
@@ -288,6 +294,18 @@ fn club_name(p: &Process, club: u64) -> Option<String> {
 /// The person's current contract (its +0x10 is the employing team, +0x26 the job code).
 fn contract(p: &Process, person: u64) -> Option<u64> {
     p.ptr(person + 0xA8)
+}
+
+/// FM stores money (wages, values) in pounds and shows it in the user's currency (euros here):
+/// Wattiau wage 320K stored / 375K € in game; value 206.2M stored / 240-262M € in game.
+// ponytail: fixed rate from one witness; read FM's currency setting if another currency is needed.
+const EUR_PER_GBP: f64 = 1.172;
+
+/// FM packed date: u16 day of year (low 9 bits) then u16 year.
+fn packed_date(p: &Process, at: u64) -> Option<GameDate> {
+    let day = p.u16(at)? & 0x1FF;
+    let year = p.u16(at + 2)?;
+    (1901..=2200).contains(&year).then_some((year, day))
 }
 
 fn person_age(p: &Process, person: u64, date: Option<GameDate>) -> Option<u16> {

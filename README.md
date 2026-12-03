@@ -64,7 +64,7 @@ fm-tactic-scout "The Pioneer 4231.fmf" --club "bayern"
 fm-tactic-scout "The Pioneer 4231.fmf" --player "stephane rose"
 ```
 
-Columns: `CA/PA`, `PCA` (projected CA), `Pos` (familiarity with the slot's position), `Score` (role score today, 1-20), `Fut` (role score at PCA), `Value`, `Pro/Amb` (hidden Professionalism / Ambition).
+Columns: `CA/PA`, `PCA` (projected CA), `Pos` (familiarity with the slot's position), `Score` (role score today, 1-20), `Fut` (role score at PCA), `Value`, `Pro/Amb` (hidden Professionalism / Ambition), `Ends` (contract end year). `--player` also shows the weekly wage (in euros) and contract end date.
 
 ## Staff search
 

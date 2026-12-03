@@ -190,10 +190,10 @@ Read {} players in {:.1}s{}{}",
         let mut key: Vec<_> = weights.iter().filter(|(_, w)| **w == 2).map(|(a, _)| fm::ATTRIBUTES[*a]).collect();
         key.sort();
         println!("    key: {}", key.join(", "));
-        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5} {:>5} {:>7} {:>7}", "#", "Name", "Age", "Club", "CA/PA", "PCA", "Pos", "Score", "Fut", "Value", "Pro/Amb");
+        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5} {:>5} {:>7} {:>7} {:>5}", "#", "Name", "Age", "Club", "CA/PA", "PCA", "Pos", "Score", "Fut", "Value", "Pro/Amb", "Ends");
         for (n, (score, rating, p)) in ranked.iter().take(f.top).enumerate() {
             println!(
-                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5.1} {:>5} {:>7} {:>7}",
+                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5.1} {:>5} {:>7} {:>7} {:>5}",
                 n + 1,
                 cut(&p.name, 26),
                 p.age.map_or("-".into(), |a| a.to_string()),
@@ -204,7 +204,8 @@ Read {} players in {:.1}s{}{}",
                 score,
                 future_score(p, &weights).map_or("-".into(), |s| format!("{s:.1}")),
                 money(p.value),
-                format!("{}/{}", p.personality[4], p.personality[1])
+                format!("{}/{}", p.personality[4], p.personality[1]),
+                p.contract_end.map_or("-".into(), |(y, _)| y.to_string())
             );
         }
         if ranked.is_empty() {
@@ -299,7 +300,8 @@ pub(crate) fn money(v: u32) -> String {
     match v {
         0 => "-".into(),
         v if v >= 1_000_000 => format!("{:.1}M", v as f32 / 1e6),
-        v => format!("{}K", v / 1000),
+        v if v >= 1000 => format!("{}K", v / 1000),
+        v => v.to_string(),
     }
 }
 
@@ -324,14 +326,16 @@ fn show_players(players: &[fm::Player], query: &str, tactic: &tactic::Tactic, ca
     }
     for p in found.iter().take(5) {
         println!(
-            "\n{} | {} | age {} | CA {} / PA {} | PCA {} | value {}",
+            "\n{} | {} | age {} | CA {} / PA {} | PCA {} | value {} | wage {}/week | contract until {}",
             p.name,
             if p.club.is_empty() { "free agent" } else { &p.club },
             p.age.map_or("-".into(), |a| a.to_string()),
             p.ca,
             p.pa,
             pca(p),
-            money(p.value)
+            money(p.value),
+            money(p.wage),
+            p.contract_end.map_or("-".into(), |(y, d)| date_text(y, d))
         );
         let positions: Vec<_> = fm::POSITIONS
             .iter()
@@ -393,7 +397,7 @@ pub(crate) fn fold(s: &str) -> String {
 #[cfg(test)]
 #[test]
 fn pca_projects_between_ca_and_pa() {
-    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54], personality: [10; 8] };
+    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54], personality: [10; 8], wage: 0, contract_end: None };
     let young = pca(&p);
     assert!(young > 120 && young < 186, "{young}");
     p.age = Some(30);

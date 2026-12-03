@@ -310,7 +310,7 @@ pub fn project(p: &fm::Player, pca: i16, growth: &Growth) -> [u8; 54] {
 fn project_grows_and_caps() {
     let mut growth: Growth = [[0.0; 54]; 8];
     growth[7][2] = 0.1; // ST finishing: +1 per 10 CA
-    let p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 180, value: 0, female: false, positions: { let mut x = [1; 14]; x[13] = 20; x }, attributes: [15; 54], personality: [10; 8] };
+    let p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 180, value: 0, female: false, positions: { let mut x = [1; 14]; x[13] = 20; x }, attributes: [15; 54], personality: [10; 8], wage: 0, contract_end: None };
     let a = project(&p, 150, &growth);
     assert_eq!(a[2], 18);
     assert_eq!(a[3], 15);
