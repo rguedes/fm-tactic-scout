@@ -75,7 +75,7 @@ fm-tactic-scout --staff scout --nation brasil --exclude bayern # scouts who know
 fm-tactic-scout --staff-name "westermann"                      # one person in full
 ```
 
-Ranks staff for a job by the attributes it uses. Jobs: `assistant`, `attacking`, `defending`, `possession`, `tactical`, `technical`, `fitness`, `goalkeeping`, `setpieces`, `youth`, `scout`, `physio`, `sportsscience`, `analyst`, `dof`, `manager`, `all`.
+Ranks staff for a job by the attributes it uses. Jobs: `td` (technical director), `loans`, `assistant`, `attacking`, `defending`, `possession`, `tactical`, `technical`, `fitness`, `goalkeeping`, `setpieces`, `youth`, `scout`, `physio`, `sportsscience`, `analyst`, `dof`, `manager`, `all`.
 
 - Only people FM rates 15+ for that job are listed (column `Fun`), so a manager with great judging attributes doesn't show up as a scout. FM's "Preferred Jobs" list isn't in memory; the job rating is the closest proxy.
 - The score weights the job's attributes (a coaching area counts 3×, plus Determination, Authority and Motivating). It's a heuristic, not FM's exact star rating.

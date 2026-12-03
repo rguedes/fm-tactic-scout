@@ -40,7 +40,7 @@ fn tools() -> Value {
             "name": "rank_staff",
             "description": "Rank FM27 staff for a job (only people FM rates 15+ for it), with preferred formations and optional scouting knowledge of a nation.",
             "inputSchema": {"type": "object", "properties": {
-                "job": {"type": "string", "enum": ["assistant", "attacking", "defending", "possession", "tactical", "technical", "fitness", "goalkeeping", "setpieces", "youth", "scout", "physio", "sportsscience", "analyst", "dof", "manager", "all"]},
+                "job": {"type": "string", "enum": ["td", "loans", "assistant", "attacking", "defending", "possession", "tactical", "technical", "fitness", "goalkeeping", "setpieces", "youth", "scout", "physio", "sportsscience", "analyst", "dof", "manager", "all"]},
                 "nation": {"type": "string", "description": "only staff who know this nation (FM's Portuguese name, e.g. brasil)"},
                 "max_age": {"type": "integer"},
                 "club": {"type": "string"},

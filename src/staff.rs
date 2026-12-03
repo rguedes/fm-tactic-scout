@@ -5,7 +5,7 @@ use crate::{Filters, cut, fm, fold};
 /// Job -> FM job rating it needs (index into fm::STAFF_ROLES), label, weighted staff attributes. Coaching areas add Determination, Authority and Motivating,
 /// which FM also counts towards a coach's rating in that area.
 // ponytail: hand-picked weights, not FM's exact star formula; tune if they disagree with the game's stars.
-const JOBS: [(&str, Option<usize>, &str, &[(&str, u32)]); 17] = [
+const JOBS: [(&str, Option<usize>, &str, &[(&str, u32)]); 19] = [
     ("assistant", Some(1), "Treinador adjunto", &[("TacticalKnowledge", 3), ("JudgingAbility", 2), ("JudgingPotential", 2), ("ManManagement", 2), ("Motivating", 1), ("Tactical", 1)]),
     ("attacking", Some(2), "Treinador: Ofensivo", &[("Attacking", 3), ("Determination", 1), ("Authority", 1), ("Motivating", 1)]),
     ("defending", Some(2), "Treinador: Defensivo", &[("Defending", 3), ("Determination", 1), ("Authority", 1), ("Motivating", 1)]),
@@ -21,6 +21,8 @@ const JOBS: [(&str, Option<usize>, &str, &[(&str, u32)]); 17] = [
     ("sportsscience", Some(13), "Cientista desportivo", &[("SportsScience", 3), ("Physiotherapy", 1)]),
     ("analyst", Some(12), "Analista de dados", &[("JudgingPlayerData", 2), ("JudgingTeamData", 2), ("PresentingData", 2)]),
     ("dof", Some(9), "Director desportivo", &[("JudgingAbility", 2), ("JudgingPotential", 2), ("Negotiating", 2), ("JudgingStaff", 1)]),
+    ("td", Some(14), "Director técnico", &[("JudgingStaff", 2), ("JudgingAbility", 2), ("JudgingPotential", 2), ("Negotiating", 1), ("ManManagement", 1), ("Youngsters", 1)]),
+    ("loans", Some(11), "Responsável de empréstimos", &[("JudgingAbility", 2), ("JudgingPotential", 2), ("ManManagement", 1), ("Negotiating", 1)]),
     ("manager", Some(0), "Treinador principal", &[("TacticalKnowledge", 2), ("ManManagement", 2), ("Motivating", 2), ("Authority", 1), ("Tactical", 1), ("Determination", 1)]),
     ("all", None, "Todos (média dos atributos de treino)", &[("Attacking", 1), ("Defending", 1), ("Possession", 1), ("Tactical", 1), ("Technical", 1), ("Fitness", 1)]),
 ];
@@ -78,11 +80,11 @@ pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) -
     if let Some(n) = nation {
         println!("(só quem conhece \"{n}\" a {MIN_KNOWLEDGE}+ de 100; coluna Con: 100 Completo, 80 Extraordinário, 60 Excepcional, 50 Abrangente, 30 Muito Bom, 10 Mediano)");
     }
-    println!("{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5}  {:<36} {:<20}", "#", "Nome", "Ida", "Clube", "CA/PA", "Fun", "Con", "Nota", "Atributos", "Formação preferida");
+    println!("{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5}  {:<36} {:<20} {}", "#", "Nome", "Ida", "Clube", "CA/PA", "Fun", "Con", "Nota", "Atributos", "Formação preferida", "Cargo atual");
     for (n, (sc, s)) in ranked.iter().take(f.top).enumerate() {
         let attrs: Vec<String> = names.iter().map(|a| s.attributes[index(a)].to_string()).collect();
         println!(
-            "{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5.1}  {:<36} {:<20}",
+            "{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5.1}  {:<36} {:<20} {}",
             n + 1,
             cut(&s.name, 28),
             s.age.map_or("-".into(), |a| a.to_string()),
@@ -92,7 +94,8 @@ pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) -
             nation.map_or("-".into(), |n| knows(s, n).to_string()),
             sc,
             attrs.join(" "),
-            fm::formation_name(s.formations[0])
+            fm::formation_name(s.formations[0]),
+            fm::job_name(s.job)
         );
     }
     if ranked.is_empty() {
