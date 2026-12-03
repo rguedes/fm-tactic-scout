@@ -364,7 +364,7 @@ pub struct Staff {
     /// Person unique ID (the one FM shortlists store).
     pub uid: u32,
     pub name: String,
-    /// Employer, empty when out of work.
+    /// Employing team ("FC Bayern München U19" for youth staff), empty when out of work.
     pub club: String,
     pub age: Option<u16>,
     pub ca: u16,
@@ -442,10 +442,11 @@ fn decode_staff(p: &Process, person: u64, date: Option<GameDate>, cache: &mut Ha
         roles.copy_from_slice(&r);
     }
     let contract = contract(p, person);
-    let club = contract
-        .and_then(|c| p.ptr(c + 0x10))
-        .and_then(|team| p.ptr(team + 0x30))
-        .and_then(|c| club_name(p, c))
+    // Youth/reserve teams of the club carry their own name at team +0x18 ("FC Bayern München U19"); the first team has none.
+    let team = contract.and_then(|c| p.ptr(c + 0x10));
+    let club = team
+        .and_then(|t| p.string_at(t, 0x18))
+        .or_else(|| team.and_then(|t| p.ptr(t + 0x30)).and_then(|c| club_name(p, c)))
         .unwrap_or_default();
     Some(Staff {
         uid: p.u32(person + 0x0C)?,
@@ -580,5 +581,6 @@ mod tests {
         assert_eq!(super::staff_label(1), "Inadequado");
     }
 }
+
 
 
