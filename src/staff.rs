@@ -78,7 +78,7 @@ pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) -
         println!("(só quem tem nota {MIN_JOB_RATING}+ como {} no jogo; coluna Fun)", fm::STAFF_ROLES[*r]);
     }
     if let Some(n) = nation {
-        println!("(só quem conhece \"{n}\" a {MIN_KNOWLEDGE}+ de 100; coluna Con: 100 Completo, 80 Extraordinário, 60 Excepcional, 50 Abrangente, 30 Muito Bom, 10 Mediano)");
+        println!("(só quem conhece \"{n}\" a {MIN_KNOWLEDGE}+ de 100; coluna Con: 100 Completo, 80 Extraordinário, 60 Excepcional, 50 Abrangente, 30 Muito Bom, 10 Mediano, 1 Básico)");
     }
     println!("{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5}  {:<36} {:<20} {}", "#", "Nome", "Ida", "Clube", "CA/PA", "Fun", "Con", "Nota", "Atributos", "Formação preferida", "Cargo atual");
     for (n, (sc, s)) in ranked.iter().take(f.top).enumerate() {

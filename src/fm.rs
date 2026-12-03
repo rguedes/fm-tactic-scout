@@ -516,6 +516,7 @@ pub fn job_name(code: u8) -> String {
         26 => "Fitness Coach",
         34 => "GK Coach",
         40 | 48 => "Sports Scientist",
+        44 => "Chief Scout",
         58 | 60 | 62 => "Data Analyst",
         64 => "Head of Youth Development",
         86 => "Loan Manager",
@@ -526,7 +527,7 @@ pub fn job_name(code: u8) -> String {
 }
 
 /// FM27's word for scouting knowledge of a nation (0-100). Only the values in the comments were
-/// seen in game (Tobias Willers, Lucho González, Rui Zilhão, Luca Beckenbauer, Walter Gfrerer); the bands between them are a guess.
+/// seen in game (Tobias Willers, Lucho González, Rui Zilhão, Luca Beckenbauer, Walter Gfrerer, Nils Schmadtke); the bands between them are a guess.
 // ponytail: provisional bands; tighten them as more in-game witnesses come in.
 pub fn knowledge_label(v: u8) -> &'static str {
     match v {
@@ -535,7 +536,8 @@ pub fn knowledge_label(v: u8) -> &'static str {
         60..=79 => "Excepcional",  // 60
         50..=59 => "Abrangente",   // 50
         30..=49 => "Muito Bom",    // 30
-        1..=29 => "Mediano",       // 10, 11, 20 (lowest value seen: 10)
+        10..=29 => "Mediano",      // 10, 11, 20
+        1..=9 => "Básico",         // 6, 9 (Nils Schmadtke)
         _ => "?",
     }
 }
@@ -572,7 +574,7 @@ mod tests {
         assert_eq!(super::staff_label(20), "Elite");
         assert_eq!(super::staff_label(19), "Excepcional"); // Lucho González Authority
         // Knowledge witnesses: Willers, Lucho González, Rui Zilhão, Luca Beckenbauer, Walter Gfrerer.
-        for (v, label) in [(100, "Completo"), (89, "Extraordinário"), (80, "Extraordinário"), (60, "Excepcional"), (50, "Abrangente"), (30, "Muito Bom"), (20, "Mediano"), (11, "Mediano"), (10, "Mediano")] {
+        for (v, label) in [(100, "Completo"), (89, "Extraordinário"), (80, "Extraordinário"), (60, "Excepcional"), (50, "Abrangente"), (30, "Muito Bom"), (20, "Mediano"), (11, "Mediano"), (10, "Mediano"), (9, "Básico")] {
             assert_eq!(super::knowledge_label(v), label, "{v}");
         }
         assert_eq!(super::staff_label(11), "Mediano");
