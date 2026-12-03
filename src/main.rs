@@ -35,7 +35,7 @@ Options:
                    JOB: assistant, attacking, defending, possession, tactical, technical, fitness,
                    goalkeeping, setpieces, youth, scout, physio, sportsscience, analyst, dof, manager, all
   --nation TEXT    with --staff: only staff who know that nation (as FM names it, e.g. brasil)
-  --shortlist NAME with --staff: export the listed staff (--top N) as an FM27 shortlist
+  --shortlist NAME export the listed players (top N per slot), or staff with --staff, as an FM27 shortlist
   --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
   --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
 
@@ -177,18 +177,20 @@ Read {} players in {:.1}s{}{}",
     if let Some(query) = &player_query {
         return show_players(&players, query, &tactic, &catalog);
     }
+    let mut listed: Vec<u32> = Vec::new();
     for (i, (ip, oop)) in tactic.slots.iter().enumerate() {
         let weights = catalog.slot(ip, oop);
         let ranked = rank(&players, &weights, roles::position_index(&ip.position), &f);
+        listed.extend(ranked.iter().take(f.top).map(|(_, _, p)| p.uid));
 
         println!("\n{:>2}. {}", i + 1, slot_label(ip, oop));
         let mut key: Vec<_> = weights.iter().filter(|(_, w)| **w == 2).map(|(a, _)| fm::ATTRIBUTES[*a]).collect();
         key.sort();
         println!("    key: {}", key.join(", "));
-        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5} {:>5} {:>7}", "#", "Name", "Age", "Club", "CA/PA", "PCA", "Pos", "Score", "Fut", "Value");
+        println!("    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5} {:>5} {:>7} {:>7}", "#", "Name", "Age", "Club", "CA/PA", "PCA", "Pos", "Score", "Fut", "Value", "Pro/Amb");
         for (n, (score, rating, p)) in ranked.iter().take(f.top).enumerate() {
             println!(
-                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5.1} {:>5} {:>7}",
+                "    {:<3} {:<26} {:>3} {:<24} {:>7} {:>3} {:>3} {:>5.1} {:>5} {:>7} {:>7}",
                 n + 1,
                 cut(&p.name, 26),
                 p.age.map_or("-".into(), |a| a.to_string()),
@@ -198,12 +200,19 @@ Read {} players in {:.1}s{}{}",
                 rating,
                 score,
                 future_score(p, &weights).map_or("-".into(), |s| format!("{s:.1}")),
-                money(p.value)
+                money(p.value),
+                format!("{}/{}", p.personality[4], p.personality[1])
             );
         }
         if ranked.is_empty() {
             println!("    (no players match the filters)");
         }
+    }
+    if let Some(name) = &shortlist {
+        listed.sort_unstable();
+        listed.dedup();
+        println!("
+shortlist: {}", gui::export_shortlist(name, &listed, false)?);
     }
     Ok(())
 }
@@ -244,8 +253,9 @@ pub(crate) fn future_score(p: &fm::Player, weights: &roles::Weights) -> Option<f
 }
 
 /// PCA (projected current ability): expected CA about 4 years from now.
-/// Share of the PA-CA gap a player closes, fitted with `--compare` on this career's 2032/2035/2038
-/// snapshots (R² ~0.15, mean error ~9 CA: a ranking aid, not a promise) and interpolated to 4 years.
+/// Share of the PA-CA gap a player closes, fitted on this career's 2032/2035/2038 snapshots
+/// (PA 140+, age <= 21; hidden Professionalism and Ambition read in 2038; R² ~0.2, mean error ~8 CA:
+/// a ranking aid, not a promise) and interpolated to 4 years.
 // ponytail: hardcoded fit for one career; refit from new snapshots if the save or FM version changes.
 pub(crate) fn pca(p: &fm::Player) -> i16 {
     let gap = (p.pa - p.ca) as f32;
@@ -254,7 +264,10 @@ pub(crate) fn pca(p: &fm::Player) -> i16 {
         return p.ca;
     }
     let det = p.attributes[fm::ATTRIBUTES.iter().position(|a| *a == "Determination").unwrap()] as f32;
-    let closed = 1.616 - 0.0034 * gap - 0.0866 * age as f32 + 0.0124 * det + 0.0039 * p.ca as f32;
+    let (ambition, professionalism) = (p.personality[1] as f32, p.personality[4] as f32);
+    let closed = 1.1066 - 0.0017 * gap - 0.0684 * age as f32 + 0.0086 * det + 0.0019 * p.ca as f32
+        + 0.0185 * professionalism
+        + 0.0095 * ambition;
     p.ca + (closed.clamp(0.0, 1.0) * gap).round() as i16
 }
 
@@ -324,6 +337,8 @@ fn show_players(players: &[fm::Player], query: &str, tactic: &tactic::Tactic, ca
             .map(|((_, n), r)| format!("{n} {r}"))
             .collect();
         println!("  positions: {}", positions.join(", "));
+        let hidden: Vec<_> = fm::PERSONALITY.iter().zip(p.personality).map(|(n, v)| format!("{n} {v}")).collect();
+        println!("  personality: {}", hidden.join(", "));
         for row in fm::ATTRIBUTES.iter().zip(p.attributes).collect::<Vec<_>>().chunks(6) {
             let cells: Vec<_> = row.iter().map(|(n, v)| format!("{n:<16}{v:>2}")).collect();
             println!("  {}", cells.join("  "));
@@ -375,7 +390,7 @@ pub(crate) fn fold(s: &str) -> String {
 #[cfg(test)]
 #[test]
 fn pca_projects_between_ca_and_pa() {
-    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54] };
+    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54], personality: [10; 8] };
     let young = pca(&p);
     assert!(young > 120 && young < 186, "{young}");
     p.age = Some(30);
@@ -383,6 +398,10 @@ fn pca_projects_between_ca_and_pa() {
     p.age = Some(17);
     p.ca = 190;
     assert_eq!(pca(&p), 190); // CA above PA: no growth
+    p.ca = 120;
+    let average = pca(&p);
+    p.personality[4] = 18; // Professionalism
+    assert!(pca(&p) > average);
 }
 
 #[cfg(test)]

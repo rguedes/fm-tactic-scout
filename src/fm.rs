@@ -92,6 +92,22 @@ pub struct Player {
     pub female: bool,
     pub positions: [u8; 14],
     pub attributes: [u8; 54],
+    /// Hidden personality, 1-20, in `PERSONALITY` order.
+    pub personality: [u8; 8],
+}
+
+/// Hidden personality block at person +0x70 (players and staff; fm-editor / Jackhamerp24 offsets).
+pub const PERSONALITY: [&str; 8] =
+    ["Adaptability", "Ambition", "Loyalty", "Pressure", "Professionalism", "Sportsmanship", "Temperament", "Controversy"];
+
+fn personality(p: &Process, person: u64) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    if let Some(b) = p.bytes(person + 0x70, 8) {
+        for (o, v) in out.iter_mut().zip(b) {
+            *o = v.clamp(1, 20);
+        }
+    }
+    out
 }
 
 /// Game date as (year, day of year).
@@ -250,7 +266,8 @@ fn decode(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<
     let age = person_age(p, person, date);
     let female = p.u8(person + GENDER_REL).is_some_and(|g| g & 0x10 != 0);
     let uid = p.u32(person + 0x0C).filter(|&u| u != 0)?;
-    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes })
+    let personality = personality(p, person);
+    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes, personality })
 }
 
 // Person-block fields shared by players and staff (the PERSON pointer of either).

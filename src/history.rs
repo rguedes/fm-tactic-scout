@@ -22,7 +22,7 @@ struct Row {
 pub fn snapshot(players: &[fm::Player], date: Option<fm::GameDate>, path: &str) -> Result<(), String> {
     let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
     let mut out = format!("# {}\n", date.map_or("unknown".into(), |(y, d)| date_text(y, d)));
-    out += &FIXED.iter().chain(fm::ATTRIBUTES.iter()).copied().collect::<Vec<_>>().join("\t");
+    out += &FIXED.iter().chain(fm::ATTRIBUTES.iter()).chain(fm::PERSONALITY.iter()).copied().collect::<Vec<_>>().join("\t");
     out.push('\n');
     for p in players {
         let _ = write!(
@@ -37,7 +37,7 @@ pub fn snapshot(players: &[fm::Player], date: Option<fm::GameDate>, path: &str) 
             p.value,
             p.female as u8
         );
-        for a in p.attributes {
+        for a in p.attributes.iter().chain(&p.personality) {
             let _ = write!(out, "\t{a}");
         }
         out.push('\n');
@@ -56,7 +56,8 @@ fn load(path: &str) -> Result<(String, HashMap<u32, Row>), String> {
     for (n, line) in lines.enumerate() {
         let c: Vec<&str> = line.split('\t').collect();
         let bad = || format!("{path}: bad row {}", n + 3);
-        if c.len() != FIXED.len() + 54 {
+        // Snapshots taken since personality was read carry 8 more columns; they're ignored here.
+        if c.len() != FIXED.len() + 54 && c.len() != FIXED.len() + 62 {
             return Err(bad());
         }
         let num = |i: usize| c[i].parse::<i64>().map_err(|_| bad());
@@ -309,7 +310,7 @@ pub fn project(p: &fm::Player, pca: i16, growth: &Growth) -> [u8; 54] {
 fn project_grows_and_caps() {
     let mut growth: Growth = [[0.0; 54]; 8];
     growth[7][2] = 0.1; // ST finishing: +1 per 10 CA
-    let p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 180, value: 0, female: false, positions: { let mut x = [1; 14]; x[13] = 20; x }, attributes: [15; 54] };
+    let p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 180, value: 0, female: false, positions: { let mut x = [1; 14]; x[13] = 20; x }, attributes: [15; 54], personality: [10; 8] };
     let a = project(&p, 150, &growth);
     assert_eq!(a[2], 18);
     assert_eq!(a[3], 15);

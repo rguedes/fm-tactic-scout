@@ -52,6 +52,7 @@ Prints, for every slot of the tactic, the key attributes and the top players.
 | `--club TEXT` | only clubs whose name contains TEXT (accents ignored) |
 | `--women` | women's football instead of men's |
 | `--future` | rank by the projected role score (needs a `--compare` first) |
+| `--shortlist NAME` | export the players listed (top N of every slot) as an FM27 shortlist |
 | `--player NAME` | attributes, positions, PCA and fit for every slot of players matching NAME |
 | `--tactic-only` | just print the tactic's slots, without reading FM |
 
@@ -63,7 +64,7 @@ fm-tactic-scout "The Pioneer 4231.fmf" --club "bayern"
 fm-tactic-scout "The Pioneer 4231.fmf" --player "stephane rose"
 ```
 
-Columns: `CA/PA`, `PCA` (projected CA), `Pos` (familiarity with the slot's position), `Score` (role score today, 1-20), `Fut` (role score at PCA), `Value`.
+Columns: `CA/PA`, `PCA` (projected CA), `Pos` (familiarity with the slot's position), `Score` (role score today, 1-20), `Fut` (role score at PCA), `Value`, `Pro/Amb` (hidden Professionalism / Ambition).
 
 ## Staff search
 
@@ -118,12 +119,14 @@ For players who were young back then, it reports:
 
 ### 3. Use the projections
 
-- **PCA (projected current ability):** expected CA in about 4 years, based on age, CA→PA gap, current CA and Determination. Players over 21 keep their CA.
+- **PCA (projected current ability):** expected CA in about 4 years, based on age, CA→PA gap, current CA, Determination and the hidden Professionalism and Ambition. Players over 21 keep their CA.
 - **Future score:** the player's attributes are grown by his position group's typical growth up to his PCA (capped at 20), then scored against the slot's role. A high-PA player whose growth goes into attributes the role doesn't need ranks lower than his PA suggests.
 
 Shown as `PCA` and `Fut` in the CLI and as *PCA* and *Future* in the UI. Rank by it with `--future` or the UI toggle. The future score needs `snapshots\growth.tsv`, so run the tool from the project folder.
 
-Limits: the PCA weights are fitted on one career, and the projection assumes average development. Minutes played, hidden personality attributes (Professionalism, Ambition) and individual training are not read, so treat it as a ranking aid (mean error ~9 CA), not a promise.
+Limits: the PCA weights are fitted on one career, and the projection assumes average development. Minutes played and individual training are not read, so treat it as a ranking aid (mean error ~8 CA), not a promise.
+
+Hidden personality (Professionalism, Ambition, Pressure… 1-20) is read for every player, shown by `--player` and saved in new snapshots. In this career, youngsters with Professionalism 15+ closed 55% of their CA→PA gap in 6 years, against 34% for 1-9.
 
 ## Files
 
