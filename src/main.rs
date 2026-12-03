@@ -35,6 +35,7 @@ Options:
                    JOB: assistant, attacking, defending, possession, tactical, technical, fitness,
                    goalkeeping, setpieces, youth, scout, physio, sportsscience, analyst, dof, manager, all
   --nation TEXT    with --staff: only staff who know that nation (as FM names it, e.g. brasil)
+  --shortlist NAME with --staff: export the listed staff (--top N) as an FM27 shortlist
   --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
   --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
 
@@ -75,6 +76,7 @@ fn run() -> Result<(), String> {
     let mut staff_job: Option<String> = None;
     let mut staff_name: Option<String> = None;
     let mut nation: Option<String> = None;
+    let mut shortlist: Option<String> = None;
     let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false, future: false };
     while let Some(a) = args.next() {
         let mut num = |name: &str| -> Result<u32, String> {
@@ -88,6 +90,7 @@ fn run() -> Result<(), String> {
             "--min-pa" => f.min_pa = num("--min-pa")? as i16,
             "--max-value" => f.max_value = Some(num("--max-value")?),
             "--club" => f.club = Some(fold(&args.next().ok_or("--club needs a value")?)),
+            "--shortlist" => shortlist = Some(args.next().ok_or("--shortlist needs a name")?),
             "--exclude" => f.exclude = Some(fold(&args.next().ok_or("--exclude needs a value")?)),
             "--staff" => staff_job = Some(args.next().ok_or("--staff needs a job")?.to_lowercase()),
             "--nation" => nation = Some(fold(&args.next().ok_or("--nation needs a value")?)),
@@ -123,7 +126,10 @@ fn run() -> Result<(), String> {
         let people = fm::staff(&process, &save.people, save.date);
         println!("Read {} staff (game date {})", people.len(), save.date.map_or("?".into(), |(y, d)| date_text(y, d)));
         if let Some(job) = &staff_job {
-            staff::rank(&people, job, &f, nation.as_deref());
+            let ids = staff::rank(&people, job, &f, nation.as_deref());
+            if let Some(name) = &shortlist {
+                println!("shortlist: {}", gui::export_shortlist(name, &ids, true)?);
+            }
         }
         if let Some(name) = &staff_name {
             staff::show(&people, name)?;

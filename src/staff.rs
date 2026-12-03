@@ -62,7 +62,8 @@ fn knows(s: &fm::Staff, nation: &str) -> u8 {
 /// Knowledge a scout needs of `--nation` to be listed ("Muito Bom" witnessed at 30).
 const MIN_KNOWLEDGE: u8 = 30;
 
-pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) {
+/// Prints the ranking and returns the IDs of the people listed (for a shortlist).
+pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) -> Vec<u32> {
     let (_, role, label, weights) = JOBS.iter().find(|(k, _, _, _)| *k == key).expect("checked by is_job");
     // Only people FM rates for the job: real scouts, coaches... are rated 18-20 for their own job.
     let fits = |s: &fm::Staff| role.is_none_or(|r| s.roles[r] >= MIN_JOB_RATING);
@@ -97,6 +98,7 @@ pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) {
     if ranked.is_empty() {
         println!("(ninguém passa os filtros)");
     }
+    ranked.iter().take(f.top).map(|(_, s)| s.uid).collect()
 }
 
 pub fn show(staff: &[fm::Staff], query: &str) -> Result<(), String> {
@@ -106,8 +108,9 @@ pub fn show(staff: &[fm::Staff], query: &str) -> Result<(), String> {
     }
     for s in found.iter().take(5) {
         println!(
-            "\n{} | {} ({}) | idade {} | CA {} / PA {} | licença {} | formações {} / {}",
+            "\n{} (id {}) | {} ({}) | idade {} | CA {} / PA {} | licença {} | formações {} / {}",
             s.name,
+            s.uid,
             if s.club.is_empty() { "sem clube" } else { &s.club },
             fm::job_name(s.job),
             s.age.map_or("-".into(), |a| a.to_string()),

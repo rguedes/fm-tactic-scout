@@ -52,6 +52,11 @@ fn save_shortlist(params: &[(String, String)]) -> Result<String, String> {
         .filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().parse::<u32>().map_err(|_| format!("invalid player id: {s}")))
         .collect::<Result<_, _>>()?;
+    export_shortlist(name, &ids, false)
+}
+
+/// Writes `<name>.fmf` with these person IDs into FM27's shortlists folder; never overwrites.
+pub fn export_shortlist(name: &str, ids: &[u32], staff: bool) -> Result<String, String> {
     let dir = fm_dir("shortlists");
     // Reuse the format version of a shortlist the installed game wrote.
     let version = std::fs::read_dir(&dir)
@@ -62,7 +67,7 @@ fn save_shortlist(params: &[(String, String)]) -> Result<String, String> {
         .filter(|e| e.metadata().is_ok_and(|m| m.len() <= MAX_TACTIC_BYTES))
         .find_map(|e| std::fs::read(e.path()).ok().and_then(|b| crate::shortlist::read(&b).ok()))
         .map_or(crate::shortlist::FALLBACK_VERSION, |(_, v, _)| v);
-    let bytes = crate::shortlist::write(name, &ids, version)?;
+    let bytes = crate::shortlist::write(name, ids, version, staff)?;
     let safe: String = name
         .chars()
         .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })

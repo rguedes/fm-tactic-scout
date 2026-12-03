@@ -326,6 +326,8 @@ pub const STAFF_ROLES: [&str; 15] = [
 ];
 
 pub struct Staff {
+    /// Person unique ID (the one FM shortlists store).
+    pub uid: u32,
     pub name: String,
     /// Employer, empty when out of work.
     pub club: String,
@@ -411,6 +413,7 @@ fn decode_staff(p: &Process, person: u64, date: Option<GameDate>, cache: &mut Ha
         .and_then(|c| club_name(p, c))
         .unwrap_or_default();
     Some(Staff {
+        uid: p.u32(person + 0x0C)?,
         name: person_name(p, person)?,
         club,
         age: person_age(p, person, date),

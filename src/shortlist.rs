@@ -7,6 +7,8 @@ use std::hash::{BuildHasher, Hasher};
 const AFE_MAGIC: &[u8] = &[2, 1, b'a', b'f', b'e', b'.', 8, 0, 0];
 const CATALOG_MAGIC: &[u8] = &[2, 1, b'f', b'm', b'f', b'.', 8, 0, 0];
 const SHORTLIST_MAGIC: &[u8] = &[3, 1, b'f', b'l', b's', b'.'];
+/// Staff shortlists (FM27 export "staff.fmf"): same payload, "fss." magic, ".ssf" resource, no image.
+const STAFF_MAGIC: &[u8] = &[3, 1, b'f', b's', b's', b'.'];
 const DETAILS_MAGIC: &[u8] = &[3, 1, b'm', b'o', b'a', b'.', 4, 0];
 const IMAGE: &[u8] = &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const DETAILS_SUFFIX: &[u8] = &[
@@ -73,8 +75,8 @@ fn catalog_file(out: &mut Vec<u8>, r: &Resource, offset: u64) {
     long(out, EMPTY_TIMESTAMP);
 }
 
-/// Builds a shortlist archive FM27 can import. `ids` are player unique IDs.
-pub fn write(name: &str, ids: &[u32], version: u32) -> Result<Vec<u8>, String> {
+/// Builds a shortlist archive FM27 can import. `ids` are person unique IDs: players, or staff when `staff`.
+pub fn write(name: &str, ids: &[u32], version: u32, staff: bool) -> Result<Vec<u8>, String> {
     let name = name.trim();
     if name.is_empty() || name.len() > 200 {
         return Err("shortlist name must have 1-200 bytes".into());
@@ -100,7 +102,7 @@ pub fn write(name: &str, ids: &[u32], version: u32) -> Result<Vec<u8>, String> {
     string(&mut details, "FM Tactic Scout");
     details.extend_from_slice(DETAILS_SUFFIX);
 
-    let mut slf = SHORTLIST_MAGIC.to_vec();
+    let mut slf = if staff { STAFF_MAGIC } else { SHORTLIST_MAGIC }.to_vec();
     slf.extend_from_slice(&[2, 0, 1]);
     int(&mut slf, version);
     string(&mut slf, name);
@@ -111,24 +113,25 @@ pub fn write(name: &str, ids: &[u32], version: u32) -> Result<Vec<u8>, String> {
     slf.push(0);
 
     // Stored order: details (in _data/), image, shortlist; offsets follow this order.
-    let res = [
-        resource("details", ".aom", &details),
-        resource("image", ".img", IMAGE),
-        resource(name, ".slf", &slf),
-    ];
-    let mut offsets = [0u64; 3];
+    let mut res = vec![resource("details", ".aom", &details)];
+    if !staff {
+        res.push(resource("image", ".img", IMAGE));
+    }
+    res.push(resource(name, if staff { ".ssf" } else { ".slf" }, &slf));
+    let mut offsets = vec![0u64; res.len()];
     let mut offset = 0u64;
     for (i, r) in res.iter().enumerate() {
         offsets[i] = offset;
         offset += r.stored.len() as u64;
     }
 
-    // Catalog: root name, files [image, shortlist], one directory "_data" with [details].
+    // Catalog: root name, files [image,] shortlist, one directory "_data" with [details].
     let mut catalog = Vec::new();
     string(&mut catalog, name);
-    int(&mut catalog, 2);
-    catalog_file(&mut catalog, &res[1], offsets[1]);
-    catalog_file(&mut catalog, &res[2], offsets[2]);
+    int(&mut catalog, res.len() as u32 - 1);
+    for i in 1..res.len() {
+        catalog_file(&mut catalog, &res[i], offsets[i]);
+    }
     int(&mut catalog, 1);
     string(&mut catalog, "_data");
     int(&mut catalog, 1);
@@ -151,10 +154,10 @@ pub fn write(name: &str, ids: &[u32], version: u32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Reads (name, database version, player unique IDs) from a shortlist archive.
+/// Reads (name, database version, person unique IDs) from a player or staff shortlist archive.
 pub fn read(archive: &[u8]) -> Result<(String, u32, Vec<u32>), String> {
-    let b = extract(archive, ".slf")?;
-    if !b.starts_with(SHORTLIST_MAGIC) || b.len() < 18 {
+    let b = extract(archive, ".slf").or_else(|_| extract(archive, ".ssf"))?;
+    if !(b.starts_with(SHORTLIST_MAGIC) || b.starts_with(STAFF_MAGIC)) || b.len() < 18 {
         return Err("not an FM27 player shortlist".into());
     }
     let version = le32(&b, 9)?;
@@ -174,13 +177,15 @@ pub fn read(archive: &[u8]) -> Result<(String, u32, Vec<u32>), String> {
 mod tests {
     #[test]
     fn round_trips() {
-        let bytes = super::write("Jovens 2037", &[123, 456, 123, 789], 0xbe02a).unwrap();
-        let (name, version, ids) = super::read(&bytes).unwrap();
-        assert_eq!(name, "Jovens 2037");
-        assert_eq!(version, 0xbe02a);
-        assert_eq!(ids, vec![123, 456, 789]);
-        assert!(super::write("x", &[], 1).is_err());
-        assert!(super::write(" ", &[1], 1).is_err());
+        for staff in [false, true] {
+            let bytes = super::write("Jovens 2037", &[123, 456, 123, 789], 0xbe02a, staff).unwrap();
+            let (name, version, ids) = super::read(&bytes).unwrap();
+            assert_eq!(name, "Jovens 2037");
+            assert_eq!(version, 0xbe02a);
+            assert_eq!(ids, vec![123, 456, 789]);
+        }
+        assert!(super::write("x", &[], 1, false).is_err());
+        assert!(super::write(" ", &[1], 1, false).is_err());
     }
 
     /// Checks the format version against a shortlist exported by the installed FM27.
