@@ -86,6 +86,20 @@ Ranks staff for a job by the attributes it uses. Jobs: `assistant`, `attacking`,
 
 Staff offsets come from [barak14/fm-editor's FM27 memory layout](https://github.com/barak14/fm-editor/blob/main/docs/fm27/memory-layout.md) and Jackhamerp24's FM27 editor offsets, checked against in-game profiles.
 
+## Claude (MCP server)
+
+```
+fm-tactic-scout --mcp
+```
+
+Runs an MCP server over stdio so you can ask Claude about your save in plain language ("cheap young centre-backs for my Pioneer tactic", "which scouts know Brazil?"). Register it with Claude Code from the project folder:
+
+```
+claude mcp add fm-scout -- C:\path\to\fm-tactic-scout\target\release\fm-tactic-scout.exe --mcp
+```
+
+Tools: `list_tactics`, `rank_players` (all CLI filters, `future`, `shortlist`), `player`, `rank_staff` (`job`, `nation`, `shortlist`…), `staff`. Each call runs the CLI and returns its output, reading FM27's memory live. Start it from the project folder so the future score finds `snapshots\growth.tsv`. While it runs the `.exe` is locked, so stop it (or restart Claude) before rebuilding.
+
 ## Career history, PCA and future score
 
 The game shows potential (PA), but not how much of it a player will actually reach, or whether he will grow into *your* role. This feature measures both from your own career.
@@ -139,6 +153,7 @@ Hidden personality (Professionalism, Ambition, Pressure… 1-20) is read for eve
 | `src/roles.rs`, `data/roles.csv` | role key attributes and scoring |
 | `src/shortlist.rs` | FM27 shortlist writer |
 | `src/history.rs` | snapshots, comparison, growth table, projection |
+| `src/mcp.rs` | MCP server (stdio) for Claude |
 | `src/staff.rs` | staff search by job and staff profile |
 | `snapshots/` | your snapshots and growth table (git-ignored) |
 

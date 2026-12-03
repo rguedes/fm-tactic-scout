@@ -1,6 +1,7 @@
 mod fm;
 mod gui;
 mod history;
+mod mcp;
 mod mem;
 mod roles;
 mod shortlist;
@@ -35,6 +36,7 @@ Options:
                    JOB: assistant, attacking, defending, possession, tactical, technical, fitness,
                    goalkeeping, setpieces, youth, scout, physio, sportsscience, analyst, dof, manager, all
   --nation TEXT    with --staff: only staff who know that nation (as FM names it, e.g. brasil)
+  --mcp            run as an MCP server over stdio (for Claude)
   --shortlist NAME export the listed players (top N per slot), or staff with --staff, as an FM27 shortlist
   --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
   --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
@@ -95,6 +97,7 @@ fn run() -> Result<(), String> {
             "--staff" => staff_job = Some(args.next().ok_or("--staff needs a job")?.to_lowercase()),
             "--nation" => nation = Some(fold(&args.next().ok_or("--nation needs a value")?)),
             "--staff-name" => staff_name = Some(fold(&args.next().ok_or("--staff-name needs a name")?)),
+            "--mcp" => return mcp::serve(),
             "--gui" => gui_port = Some(gui_port.unwrap_or(8765)),
             "--port" => gui_port = Some(num("--port")? as u16),
             "--no-browser" => no_browser = true,

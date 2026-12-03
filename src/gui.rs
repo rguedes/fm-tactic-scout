@@ -40,7 +40,7 @@ fn fm_dir(sub: &str) -> PathBuf {
         .join(sub)
 }
 
-fn tactics_dir() -> PathBuf {
+pub(crate) fn tactics_dir() -> PathBuf {
     fm_dir("tactics")
 }
 
