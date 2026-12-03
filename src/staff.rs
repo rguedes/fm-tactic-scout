@@ -54,28 +54,41 @@ fn keep(s: &fm::Staff, f: &Filters) -> bool {
         && f.exclude.as_ref().is_none_or(|c| !fold(&s.club).contains(c.as_str()))
 }
 
-pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters) {
+/// Knowledge (0-100) the person has of the first nation whose name contains `nation` (folded).
+fn knows(s: &fm::Staff, nation: &str) -> u8 {
+    s.knowledge.iter().filter(|(n, _)| fold(n).contains(nation)).map(|(_, v)| *v).max().unwrap_or(0)
+}
+
+/// Knowledge a scout needs of `--nation` to be listed ("Muito Bom" witnessed at 30).
+const MIN_KNOWLEDGE: u8 = 30;
+
+pub fn rank(staff: &[fm::Staff], key: &str, f: &Filters, nation: Option<&str>) {
     let (_, role, label, weights) = JOBS.iter().find(|(k, _, _, _)| *k == key).expect("checked by is_job");
     // Only people FM rates for the job: real scouts, coaches... are rated 18-20 for their own job.
     let fits = |s: &fm::Staff| role.is_none_or(|r| s.roles[r] >= MIN_JOB_RATING);
-    let mut ranked: Vec<_> = staff.iter().filter(|s| keep(s, f) && fits(s)).map(|s| (score(s, weights), s)).collect();
+    let known = |s: &fm::Staff| nation.is_none_or(|n| knows(s, n) >= MIN_KNOWLEDGE);
+    let mut ranked: Vec<_> = staff.iter().filter(|s| keep(s, f) && fits(s) && known(s)).map(|s| (score(s, weights), s)).collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.ca.cmp(&a.1.ca)));
     let names: Vec<&str> = weights.iter().map(|(a, _)| *a).collect();
     println!("\n{label} — atributos: {}", names.join(", "));
     if let Some(r) = role {
         println!("(só quem tem nota {MIN_JOB_RATING}+ como {} no jogo; coluna Fun)", fm::STAFF_ROLES[*r]);
     }
-    println!("{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>5}  {:<36} {:<20}", "#", "Nome", "Ida", "Clube", "CA/PA", "Fun", "Nota", "Atributos", "Formação preferida");
+    if let Some(n) = nation {
+        println!("(só quem conhece \"{n}\" a {MIN_KNOWLEDGE}+ de 100; coluna Con: 100 Completo, 80 Extraordinário, 60 Excepcional, 50 Abrangente, 30 Muito Bom, 10 Mediano)");
+    }
+    println!("{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5}  {:<36} {:<20}", "#", "Nome", "Ida", "Clube", "CA/PA", "Fun", "Con", "Nota", "Atributos", "Formação preferida");
     for (n, (sc, s)) in ranked.iter().take(f.top).enumerate() {
         let attrs: Vec<String> = names.iter().map(|a| s.attributes[index(a)].to_string()).collect();
         println!(
-            "{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>5.1}  {:<36} {:<20}",
+            "{:<3} {:<28} {:>3} {:<22} {:>7} {:>3} {:>3} {:>5.1}  {:<36} {:<20}",
             n + 1,
             cut(&s.name, 28),
             s.age.map_or("-".into(), |a| a.to_string()),
             cut(if s.club.is_empty() { "(sem clube)" } else { &s.club }, 22),
             format!("{}/{}", s.ca, s.pa),
             role.map_or("-".into(), |r| s.roles[r].to_string()),
+            nation.map_or("-".into(), |n| knows(s, n).to_string()),
             sc,
             attrs.join(" "),
             fm::formation_name(s.formations[0])
@@ -109,6 +122,10 @@ pub fn show(staff: &[fm::Staff], query: &str) -> Result<(), String> {
             println!("  {}", cells.join("  "));
         }
         let roles: Vec<_> = fm::STAFF_ROLES.iter().zip(s.roles).filter(|(_, r)| *r >= 10).map(|(n, r)| format!("{n} {r}")).collect();
+        let mut known = s.knowledge.clone();
+        known.sort_by(|a, b| b.1.cmp(&a.1));
+        let known: Vec<_> = known.iter().take(15).map(|(n, v)| format!("{n} {v} {}", fm::knowledge_label(*v))).collect();
+        println!("  conhecimento (0-100): {}", if known.is_empty() { "-".into() } else { known.join(", ") });
         println!("  funções (10+): {}", if roles.is_empty() { "-".into() } else { roles.join(", ") });
         let mut best: Vec<_> = JOBS
             .iter()

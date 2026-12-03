@@ -34,6 +34,7 @@ Options:
   --staff JOB      rank staff for a job, no tactic needed (uses --club, --exclude, --max-age, --top)
                    JOB: assistant, attacking, defending, possession, tactical, technical, fitness,
                    goalkeeping, setpieces, youth, scout, physio, sportsscience, analyst, dof, manager, all
+  --nation TEXT    with --staff: only staff who know that nation (as FM names it, e.g. brasil)
   --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
   --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
 
@@ -73,6 +74,7 @@ fn run() -> Result<(), String> {
     let mut compare: Option<String> = None;
     let mut staff_job: Option<String> = None;
     let mut staff_name: Option<String> = None;
+    let mut nation: Option<String> = None;
     let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false, future: false };
     while let Some(a) = args.next() {
         let mut num = |name: &str| -> Result<u32, String> {
@@ -88,6 +90,7 @@ fn run() -> Result<(), String> {
             "--club" => f.club = Some(fold(&args.next().ok_or("--club needs a value")?)),
             "--exclude" => f.exclude = Some(fold(&args.next().ok_or("--exclude needs a value")?)),
             "--staff" => staff_job = Some(args.next().ok_or("--staff needs a job")?.to_lowercase()),
+            "--nation" => nation = Some(fold(&args.next().ok_or("--nation needs a value")?)),
             "--staff-name" => staff_name = Some(fold(&args.next().ok_or("--staff-name needs a name")?)),
             "--gui" => gui_port = Some(gui_port.unwrap_or(8765)),
             "--port" => gui_port = Some(num("--port")? as u16),
@@ -120,7 +123,7 @@ fn run() -> Result<(), String> {
         let people = fm::staff(&process, &save.people, save.date);
         println!("Read {} staff (game date {})", people.len(), save.date.map_or("?".into(), |(y, d)| date_text(y, d)));
         if let Some(job) = &staff_job {
-            staff::rank(&people, job, &f);
+            staff::rank(&people, job, &f, nation.as_deref());
         }
         if let Some(name) = &staff_name {
             staff::show(&people, name)?;

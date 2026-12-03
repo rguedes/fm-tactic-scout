@@ -70,6 +70,7 @@ Columns: `CA/PA`, `PCA` (projected CA), `Pos` (familiarity with the slot's posit
 ```
 fm-tactic-scout --staff tactical --exclude "bayern" --top 10   # the market
 fm-tactic-scout --staff scout --club "bayern"                  # your own staff
+fm-tactic-scout --staff scout --nation brasil --exclude bayern # scouts who know Brazil
 fm-tactic-scout --staff-name "westermann"                      # one person in full
 ```
 
@@ -77,7 +78,8 @@ Ranks staff for a job by the attributes it uses. Jobs: `assistant`, `attacking`,
 
 - Only people FM rates 15+ for that job are listed (column `Fun`), so a manager with great judging attributes doesn't show up as a scout. FM's "Preferred Jobs" list isn't in memory; the job rating is the closest proxy.
 - The score weights the job's attributes (a coaching area counts 3×, plus Determination, Authority and Motivating). It's a heuristic, not FM's exact star rating.
-- `--staff-name` shows all 24 attributes with FM27's labels (1-3 Inadequado, 4-6 Razoável, 7-9 Competente, 10-11 Mediano, 12-14 Bom, 15-17 Muito bom, 18-20 Elite), the hidden CA/PA, coaching licence, preferred formations (in/out of possession), job ratings and current job.
+- `--staff-name` shows all 24 attributes with FM27's labels (1-3 Inadequado, 4-6 Razoável, 7-9 Competente, 10-11 Mediano, 12-14 Bom, 15-17 Muito bom, 18-19 Excepcional, 20 Elite), the hidden CA/PA, coaching licence, preferred formations (in/out of possession), job ratings and current job.
+- `--nation TEXT` keeps only staff with scouting knowledge 30+ of that nation (FM's own name, e.g. `brasil`) and shows it in column `Con`. Knowledge is 0-100; FM's words: 100 Completo, 80-99 Extraordinário, 60-79 Excepcional, 50-59 Abrangente, 30-49 Muito Bom, 1-29 Mediano (bands inferred from in-game profiles). `--staff-name` lists each person's nations.
 - Chairpersons are left out (FM gives them placeholder attributes).
 
 Staff offsets come from [barak14/fm-editor's FM27 memory layout](https://github.com/barak14/fm-editor/blob/main/docs/fm27/memory-layout.md) and Jackhamerp24's FM27 editor offsets, checked against in-game profiles.

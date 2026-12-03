@@ -302,7 +302,7 @@ pub const STAFF_ATTRIBUTES: [(&str, usize, bool); 24] = [
     ("Tactical", 0x37, true),
     ("Technical", 0x36, true),
     ("Youngsters", 0x1C, false),
-    ("Adaptability", 0x3B, true),
+    ("Adaptability", 0x170, false), // personality block; 0x3B (Versatility) is not shown in FM
     ("Authority", 0x14, false),
     ("Determination", 0x1D, true),
     ("ManManagement", 0x2E, true),
@@ -342,6 +342,27 @@ pub struct Staff {
     pub formations: [u8; 2],
     /// Coaching licence code (see `licence_name`).
     pub licence: u8,
+    /// Scouting knowledge per nation: (nation name, 0-100). Witnessed (Tobias Willers):
+    /// see `knowledge_label`.
+    pub knowledge: Vec<(String, u8)>,
+}
+
+/// Nation knowledge: staff +0xB0 → holder whose first (begin, end) vector lists entry pointers;
+/// entry +0x00 → knowledge object (its +0x170 is the nation, name at +0x18), entry +0x24 the value.
+fn staff_knowledge(p: &Process, base: u64) -> Vec<(String, u8)> {
+    let Some(holder) = p.ptr(base + 0xB0) else { return Vec::new() };
+    let (Some(begin), Some(end)) = (p.ptr(holder), p.ptr(holder + 8)) else { return Vec::new() };
+    if end < begin || (end - begin) / 8 > 300 {
+        return Vec::new();
+    }
+    (0..(end - begin) / 8)
+        .filter_map(|i| {
+            let entry = p.ptr(begin + i * 8)?;
+            let nation = p.ptr(entry).and_then(|k| p.ptr(k + 0x170))?;
+            let value = p.u32(entry + 0x24).filter(|v| *v <= 100)? as u8;
+            Some((p.string_at(nation, 0x18)?, value))
+        })
+        .collect()
 }
 
 pub fn staff(p: &Process, pointers: &[u64], date: Option<GameDate>) -> Vec<Staff> {
@@ -400,6 +421,7 @@ fn decode_staff(p: &Process, person: u64, date: Option<GameDate>, cache: &mut Ha
         roles,
         formations: [b[0xDF], b[0xE3]],
         licence: b[0x23C],
+        knowledge: staff_knowledge(p, base),
     })
 }
 
@@ -412,6 +434,7 @@ pub fn staff_label(v: u8) -> &'static str {
         10..=11 => "Mediano",
         12..=14 => "Bom",
         15..=17 => "Muito bom",
+        18..=19 => "Excepcional",
         _ => "Elite",
     }
 }
@@ -463,6 +486,21 @@ pub fn job_name(code: u8) -> String {
     .into()
 }
 
+/// FM27's word for scouting knowledge of a nation (0-100). Only the values in the comments were
+/// seen in game (Tobias Willers, Lucho González, Rui Zilhão, Luca Beckenbauer, Walter Gfrerer); the bands between them are a guess.
+// ponytail: provisional bands; tighten them as more in-game witnesses come in.
+pub fn knowledge_label(v: u8) -> &'static str {
+    match v {
+        100 => "Completo",         // 100
+        80..=99 => "Extraordinário", // 80, 89
+        60..=79 => "Excepcional",  // 60
+        50..=59 => "Abrangente",   // 50
+        30..=49 => "Muito Bom",    // 30
+        1..=29 => "Mediano",       // 10, 11, 20 (lowest value seen: 10)
+        _ => "?",
+    }
+}
+
 pub fn licence_name(code: u8) -> &'static str {
     match code {
         1 => "Continental Pro",
@@ -493,6 +531,11 @@ mod tests {
         // Witnessed: Heiko Westermann Motivating 14 "Bom", Fraser Stewart 20 "Elite", Tactical knowledge 11 "Mediano" / 9 "Competente".
         assert_eq!(super::staff_label(14), "Bom");
         assert_eq!(super::staff_label(20), "Elite");
+        assert_eq!(super::staff_label(19), "Excepcional"); // Lucho González Authority
+        // Knowledge witnesses: Willers, Lucho González, Rui Zilhão, Luca Beckenbauer, Walter Gfrerer.
+        for (v, label) in [(100, "Completo"), (89, "Extraordinário"), (80, "Extraordinário"), (60, "Excepcional"), (50, "Abrangente"), (30, "Muito Bom"), (20, "Mediano"), (11, "Mediano"), (10, "Mediano")] {
+            assert_eq!(super::knowledge_label(v), label, "{v}");
+        }
         assert_eq!(super::staff_label(11), "Mediano");
         assert_eq!(super::staff_label(9), "Competente");
         assert_eq!(super::staff_label(5), "Razoável");
