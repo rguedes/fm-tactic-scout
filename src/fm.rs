@@ -237,37 +237,243 @@ fn decode(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<
         *v = (*v).clamp(1, 20);
     }
 
-    let name = p.string_at(person, 0x40).or_else(|| {
+    let name = person_name(p, person)?;
+    let playing = p.ptr(at(person, -0x158)).and_then(|team| p.ptr(team + 0x30));
+    let club = contract(p, person)
+        .and_then(|c| p.ptr(c + 0x10))
+        .and_then(|team| p.ptr(team + 0x30))
+        .and_then(|c| club_name(p, c))
+        .or_else(|| playing.and_then(|c| club_name(p, c)))
+        .unwrap_or_default();
+    // u32::MAX marks a player FM hasn't valued yet (e.g. a fresh youth intake): treat as unknown.
+    let value = if club.is_empty() { 0 } else { p.u32(at(person, VALUE_REL)).filter(|&v| v != u32::MAX).unwrap_or(0) };
+    let age = person_age(p, person, date);
+    let female = p.u8(person + GENDER_REL).is_some_and(|g| g & 0x10 != 0);
+    let uid = p.u32(person + 0x0C).filter(|&u| u != 0)?;
+    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes })
+}
+
+// Person-block fields shared by players and staff (the PERSON pointer of either).
+
+fn person_name(p: &Process, person: u64) -> Option<String> {
+    p.string_at(person, 0x40).or_else(|| {
         let first = p.string_at(person, 0x50).unwrap_or_default();
         let last = p.string_at(person, 0x58).unwrap_or_default();
         let joined = format!("{first} {last}").trim().to_string();
         (!joined.is_empty()).then_some(joined)
-    })?;
-    let club_name = |club: u64| p.string_at(club, 0xC8).or_else(|| p.string_at(club, 0xC0));
-    let playing = p.ptr(at(person, -0x158)).and_then(|team| p.ptr(team + 0x30));
-    let contracted = p
-        .ptr(person + 0xA8)
-        .and_then(|r| p.ptr(r + 0x10))
-        .and_then(|b| p.ptr(b + 0x30));
-    let club = contracted
-        .and_then(club_name)
-        .or_else(|| playing.and_then(club_name))
-        .unwrap_or_default();
-    // u32::MAX marks a player FM hasn't valued yet (e.g. a fresh youth intake): treat as unknown.
-    let value = if club.is_empty() { 0 } else { p.u32(at(person, VALUE_REL)).filter(|&v| v != u32::MAX).unwrap_or(0) };
-    let age = (|| {
-        let (gy, gd) = date?;
-        let bd = p.u16(person + DOB_REL as u64)? & 0x1FF;
-        let by = p.u16(person + DOB_REL as u64 + 2)?;
-        if !(1901..=gy).contains(&by) {
-            return None;
+    })
+}
+
+fn club_name(p: &Process, club: u64) -> Option<String> {
+    p.string_at(club, 0xC8).or_else(|| p.string_at(club, 0xC0))
+}
+
+/// The person's current contract (its +0x10 is the employing team, +0x26 the job code).
+fn contract(p: &Process, person: u64) -> Option<u64> {
+    p.ptr(person + 0xA8)
+}
+
+fn person_age(p: &Process, person: u64, date: Option<GameDate>) -> Option<u16> {
+    let (gy, gd) = date?;
+    let bd = p.u16(person + DOB_REL as u64)? & 0x1FF;
+    let by = p.u16(person + DOB_REL as u64 + 2)?;
+    if !(1901..=gy).contains(&by) {
+        return None;
+    }
+    // ponytail: day-of-year comparison, can be one day off around leap years.
+    Some(gy - by - u16::from(gd < bd))
+}
+
+// ---- Staff ----
+// Offsets from the staff object base (PERSON pointer - 0x100), per barak14/fm-editor's FM27 memory layout
+// and Jackhamerp24's FM27 editor offsets; the attribute order was checked against two in-game profiles.
+
+/// PERSON "this" offset of ordinary (AI) staff. Player-coaches (0x380) and the human manager are left out.
+const STAFF: i32 = 0x100;
+
+/// Staff attributes as FM27 shows them: (name, offset from staff base, stored x5).
+pub const STAFF_ATTRIBUTES: [(&str, usize, bool); 24] = [
+    ("Fitness", 0x34, true),
+    ("SetPieces", 0x43, true),
+    ("Defending", 0x33, true),
+    ("Goalkeeping", 0x2B, true),
+    ("Attacking", 0x32, true),
+    ("Possession", 0x35, true),
+    ("Tactical", 0x37, true),
+    ("Technical", 0x36, true),
+    ("Youngsters", 0x1C, false),
+    ("Adaptability", 0x3B, true),
+    ("Authority", 0x14, false),
+    ("Determination", 0x1D, true),
+    ("ManManagement", 0x2E, true),
+    ("Motivating", 0x2F, true),
+    ("JudgingStaff", 0x42, true),
+    ("JudgingAbility", 0x2C, true),
+    ("JudgingPotential", 0x2D, true),
+    ("Negotiating", 0x41, true),
+    ("TacticalKnowledge", 0x31, true),
+    ("Physiotherapy", 0x30, true),
+    ("SportsScience", 0x3F, true),
+    ("PresentingData", 0x3E, true),
+    ("JudgingPlayerData", 0x3C, true),
+    ("JudgingTeamData", 0x3D, true),
+];
+
+/// Role ratings (1-20) behind the pointer at staff +0x1D0, in this order.
+pub const STAFF_ROLES: [&str; 15] = [
+    "Manager", "AssistantManager", "Coach", "Physio", "Scout", "GKCoach", "FitnessCoach", "SetPieceCoach",
+    "Chairperson", "DirectorOfFootball", "HeadOfYouth", "LoanManager", "DataAnalyst", "SportsScientist", "TechnicalDirector",
+];
+
+pub struct Staff {
+    pub name: String,
+    /// Employer, empty when out of work.
+    pub club: String,
+    pub age: Option<u16>,
+    pub ca: u16,
+    pub pa: u16,
+    /// FM job code of the current contract (16 Manager, 2 Coach, 14 Scout...), 0 without one.
+    pub job: u8,
+    /// Same order as STAFF_ATTRIBUTES, 1-20.
+    pub attributes: [u8; 24],
+    /// Same order as STAFF_ROLES, 1-20 (all 0 when FM keeps none).
+    pub roles: [u8; 15],
+    /// Preferred formation IDs, in and out of possession (see `formation_name`).
+    pub formations: [u8; 2],
+    /// Coaching licence code (see `licence_name`).
+    pub licence: u8,
+}
+
+pub fn staff(p: &Process, pointers: &[u64], date: Option<GameDate>) -> Vec<Staff> {
+    pointers
+        .par_iter()
+        .map_init(HashMap::new, |cache, &person| decode_staff(p, person, date, cache))
+        .flatten()
+        .collect()
+}
+
+fn decode_staff(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<u64, i32>) -> Option<Staff> {
+    if person == 0 || person > MAX_USER_ADDRESS {
+        return None;
+    }
+    let vtable = p.u64(person)?;
+    let dynamic = match cache.get(&vtable) {
+        Some(&d) => d,
+        None => {
+            let d = p.i32(p.u64(vtable.checked_sub(8)?)? + 4)?;
+            cache.insert(vtable, d);
+            d
         }
-        // ponytail: day-of-year comparison, can be one day off around leap years.
-        Some(gy - by - u16::from(gd < bd))
-    })();
-    let female = p.u8(person + GENDER_REL).is_some_and(|g| g & 0x10 != 0);
-    let uid = p.u32(person + 0x0C).filter(|&u| u != 0)?;
-    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes })
+    };
+    if dynamic != STAFF {
+        return None;
+    }
+    let base = person - STAFF as u64;
+    let b = p.bytes(base, 0x240)?;
+    let u16_at = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+    let (ca, pa) = (u16_at(0xDA), u16_at(0xDC));
+    if !(1..=200).contains(&ca) || !(1..=200).contains(&pa) {
+        return None;
+    }
+    let mut attributes = [0u8; 24];
+    for (a, &(_, off, scaled)) in attributes.iter_mut().zip(STAFF_ATTRIBUTES.iter()) {
+        *a = if scaled { norm20(b[off]) } else { b[off].clamp(1, 20) };
+    }
+    let mut roles = [0u8; 15];
+    if let Some(r) = p.ptr(base + 0x1D0).and_then(|r| p.bytes(r, 15)).filter(|r| r.iter().all(|v| (1..=20).contains(v))) {
+        roles.copy_from_slice(&r);
+    }
+    let contract = contract(p, person);
+    let club = contract
+        .and_then(|c| p.ptr(c + 0x10))
+        .and_then(|team| p.ptr(team + 0x30))
+        .and_then(|c| club_name(p, c))
+        .unwrap_or_default();
+    Some(Staff {
+        name: person_name(p, person)?,
+        club,
+        age: person_age(p, person, date),
+        ca,
+        pa,
+        job: contract.and_then(|c| p.u8(c + 0x26)).unwrap_or(0),
+        attributes,
+        roles,
+        formations: [b[0xDF], b[0xE3]],
+        licence: b[0x23C],
+    })
+}
+
+/// FM27's word for a 1-20 staff attribute (the Portuguese interface's labels).
+pub fn staff_label(v: u8) -> &'static str {
+    match v {
+        0..=3 => "Inadequado",
+        4..=6 => "Razoável",
+        7..=9 => "Competente",
+        10..=11 => "Mediano",
+        12..=14 => "Bom",
+        15..=17 => "Muito bom",
+        _ => "Elite",
+    }
+}
+
+/// Formation IDs witnessed in fm-editor's FM27 notes; others show as "#N".
+pub fn formation_name(id: u8) -> String {
+    match id {
+        3 => "4-4-2",
+        4 => "4-3-3 DM Wide",
+        7 => "4-4-2 Diamond",
+        22 => "4-4-2 2DM",
+        27 => "4-3-2-1 DM AM",
+        28 => "4-2-4 DM Wide",
+        29 => "4-2-3-1 DM AM Wide",
+        30 => "5-3-2 DM WB",
+        32 => "4-1-4-1 DM",
+        33 => "4-4-1-1 2DM",
+        35 => "5-2-3 DM Wide",
+        62 => "4-2-2-2 DM AM",
+        63 => "5-2-2-1 DM AM",
+        64 => "5-2-1-2 DM AM",
+        0 => "-",
+        n => return format!("#{n}"),
+    }
+    .into()
+}
+
+/// FM27 contract job codes (fm-editor's census); others show as "#N".
+pub fn job_name(code: u8) -> String {
+    match code {
+        0 => "-",
+        2 => "Coach",
+        4 => "Chairperson",
+        10 => "Director of Football",
+        12 => "Physio",
+        14 => "Scout",
+        16 => "Manager",
+        20 => "Assistant Manager",
+        22 => "Set Piece Coach",
+        26 => "Fitness Coach",
+        34 => "GK Coach",
+        40 | 48 => "Sports Scientist",
+        58 | 60 | 62 => "Data Analyst",
+        64 => "Head of Youth Development",
+        86 => "Loan Manager",
+        88 => "Technical Director",
+        n => return format!("#{n}"),
+    }
+    .into()
+}
+
+pub fn licence_name(code: u8) -> &'static str {
+    match code {
+        1 => "Continental Pro",
+        2 => "Continental A",
+        3 => "Continental B",
+        4 => "Continental C",
+        5 => "National A",
+        6 => "National B",
+        7 => "National C",
+        _ => "-",
+    }
 }
 
 #[cfg(test)]
@@ -280,6 +486,17 @@ mod tests {
         assert_eq!(super::norm20(53), 11);
         assert_eq!(super::norm20(100), 20);
         assert_eq!(super::norm20(255), 20);
+    }
+
+    #[test]
+    fn staff_labels_match_fm27_bands() {
+        // Witnessed: Heiko Westermann Motivating 14 "Bom", Fraser Stewart 20 "Elite", Tactical knowledge 11 "Mediano" / 9 "Competente".
+        assert_eq!(super::staff_label(14), "Bom");
+        assert_eq!(super::staff_label(20), "Elite");
+        assert_eq!(super::staff_label(11), "Mediano");
+        assert_eq!(super::staff_label(9), "Competente");
+        assert_eq!(super::staff_label(5), "Razoável");
+        assert_eq!(super::staff_label(1), "Inadequado");
     }
 }
 

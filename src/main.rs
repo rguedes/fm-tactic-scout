@@ -4,6 +4,7 @@ mod history;
 mod mem;
 mod roles;
 mod shortlist;
+mod staff;
 mod tactic;
 
 use std::process::ExitCode;
@@ -29,7 +30,12 @@ Options:
   --tactic-only    just print the tactic slots, without reading FM
   --snapshot FILE  save every player of the loaded save to FILE (TSV), no tactic needed
   --compare FILE   compare an old snapshot with the loaded save: how youngsters reached their PA
-                   (uses --max-age, default 19, --min-pa, --min-ca, --women, --top)";
+                   (uses --max-age, default 19, --min-pa, --min-ca, --women, --top)
+  --staff JOB      rank staff for a job, no tactic needed (uses --club, --exclude, --max-age, --top)
+                   JOB: assistant, attacking, defending, possession, tactical, technical, fitness,
+                   goalkeeping, setpieces, youth, scout, physio, sportsscience, analyst, dof, manager, all
+  --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
+  --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
 
 pub(crate) struct Filters {
     pub(crate) top: usize,
@@ -65,6 +71,8 @@ fn run() -> Result<(), String> {
     let mut no_browser = false;
     let mut snapshot: Option<String> = None;
     let mut compare: Option<String> = None;
+    let mut staff_job: Option<String> = None;
+    let mut staff_name: Option<String> = None;
     let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false, future: false };
     while let Some(a) = args.next() {
         let mut num = |name: &str| -> Result<u32, String> {
@@ -78,6 +86,9 @@ fn run() -> Result<(), String> {
             "--min-pa" => f.min_pa = num("--min-pa")? as i16,
             "--max-value" => f.max_value = Some(num("--max-value")?),
             "--club" => f.club = Some(fold(&args.next().ok_or("--club needs a value")?)),
+            "--exclude" => f.exclude = Some(fold(&args.next().ok_or("--exclude needs a value")?)),
+            "--staff" => staff_job = Some(args.next().ok_or("--staff needs a job")?.to_lowercase()),
+            "--staff-name" => staff_name = Some(fold(&args.next().ok_or("--staff-name needs a name")?)),
             "--gui" => gui_port = Some(gui_port.unwrap_or(8765)),
             "--port" => gui_port = Some(num("--port")? as u16),
             "--no-browser" => no_browser = true,
@@ -97,6 +108,24 @@ fn run() -> Result<(), String> {
     }
     if let Some(port) = gui_port {
         return gui::serve(port, !no_browser);
+    }
+    if staff_job.is_some() || staff_name.is_some() {
+        if let Some(job) = staff_job.as_deref().filter(|j| !staff::is_job(j)) {
+            return Err(format!("unknown staff job {job}; use one of: {}", staff::job_keys()));
+        }
+        let pid = mem::find_pid("fm.exe").ok_or("fm.exe is not running: start FM27 and load your save")?;
+        let base = mem::module_base(pid, "game_plugin.dll").ok_or("game_plugin.dll not loaded in fm.exe")?;
+        let process = mem::Process::open(pid)?;
+        let save = fm::read_save(&process, base)?;
+        let people = fm::staff(&process, &save.people, save.date);
+        println!("Read {} staff (game date {})", people.len(), save.date.map_or("?".into(), |(y, d)| date_text(y, d)));
+        if let Some(job) = &staff_job {
+            staff::rank(&people, job, &f);
+        }
+        if let Some(name) = &staff_name {
+            staff::show(&people, name)?;
+        }
+        return Ok(());
     }
     if snapshot.is_some() || compare.is_some() {
         let (players, save) = read_fm()?;

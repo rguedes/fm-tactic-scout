@@ -65,6 +65,23 @@ fm-tactic-scout "The Pioneer 4231.fmf" --player "stephane rose"
 
 Columns: `CA/PA`, `PCA` (projected CA), `Pos` (familiarity with the slot's position), `Score` (role score today, 1-20), `Fut` (role score at PCA), `Value`.
 
+## Staff search
+
+```
+fm-tactic-scout --staff tactical --exclude "bayern" --top 10   # the market
+fm-tactic-scout --staff scout --club "bayern"                  # your own staff
+fm-tactic-scout --staff-name "westermann"                      # one person in full
+```
+
+Ranks staff for a job by the attributes it uses. Jobs: `assistant`, `attacking`, `defending`, `possession`, `tactical`, `technical`, `fitness`, `goalkeeping`, `setpieces`, `youth`, `scout`, `physio`, `sportsscience`, `analyst`, `dof`, `manager`, `all`.
+
+- Only people FM rates 15+ for that job are listed (column `Fun`), so a manager with great judging attributes doesn't show up as a scout. FM's "Preferred Jobs" list isn't in memory; the job rating is the closest proxy.
+- The score weights the job's attributes (a coaching area counts 3×, plus Determination, Authority and Motivating). It's a heuristic, not FM's exact star rating.
+- `--staff-name` shows all 24 attributes with FM27's labels (1-3 Inadequado, 4-6 Razoável, 7-9 Competente, 10-11 Mediano, 12-14 Bom, 15-17 Muito bom, 18-20 Elite), the hidden CA/PA, coaching licence, preferred formations (in/out of possession), job ratings and current job.
+- Chairpersons are left out (FM gives them placeholder attributes).
+
+Staff offsets come from [barak14/fm-editor's FM27 memory layout](https://github.com/barak14/fm-editor/blob/main/docs/fm27/memory-layout.md) and Jackhamerp24's FM27 editor offsets, checked against in-game profiles.
+
 ## Career history, PCA and future score
 
 The game shows potential (PA), but not how much of it a player will actually reach, or whether he will grow into *your* role. This feature measures both from your own career.
@@ -116,6 +133,7 @@ Limits: the PCA weights are fitted on one career, and the projection assumes ave
 | `src/roles.rs`, `data/roles.csv` | role key attributes and scoring |
 | `src/shortlist.rs` | FM27 shortlist writer |
 | `src/history.rs` | snapshots, comparison, growth table, projection |
+| `src/staff.rs` | staff search by job and staff profile |
 | `snapshots/` | your snapshots and growth table (git-ignored) |
 
 ## Tests
