@@ -97,6 +97,9 @@ pub struct Player {
     /// Weekly wage (contract +0x20) and contract end (contract +0x48), when under contract.
     pub wage: u32,
     pub contract_end: Option<GameDate>,
+    /// Nationality and its continent as FM names them ("Portugal", "Europa"); empty if unknown.
+    pub nation: String,
+    pub continent: String,
 }
 
 /// Hidden personality block at person +0x70 (players and staff; fm-editor / Jackhamerp24 offsets).
@@ -273,7 +276,12 @@ fn decode(p: &Process, person: u64, date: Option<GameDate>, cache: &mut HashMap<
     let deal = contract(p, person).filter(|_| !club.is_empty());
     let wage = deal.and_then(|c| p.i32(c + 0x20)).filter(|w| *w > 0).map_or(0, |w| (w as f64 * EUR_PER_GBP) as u32);
     let contract_end = deal.and_then(|c| packed_date(p, c + 0x48));
-    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes, personality, wage, contract_end })
+    // Nationality: person +0x68 -> nation (name +0x18), nation +0xF0 -> continent (name +0x18).
+    // Witnessed: Iago Brasil/América do Sul, Coimbra Portugal/Europa, Türk Turquia/Europa.
+    let nation_obj = p.ptr(person + 0x68);
+    let nation = nation_obj.and_then(|n| p.string_at(n, 0x18)).unwrap_or_default();
+    let continent = nation_obj.and_then(|n| p.ptr(n + 0xF0)).and_then(|c| p.string_at(c, 0x18)).unwrap_or_default();
+    Some(Player { uid, name, club, age, ca, pa, value, female, positions, attributes, personality, wage, contract_end, nation, continent })
 }
 
 // Person-block fields shared by players and staff (the PERSON pointer of either).

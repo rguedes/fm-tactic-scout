@@ -35,9 +35,11 @@ Options:
   --staff JOB      rank staff for a job, no tactic needed (uses --club, --exclude, --max-age, --top)
                    JOB: assistant, attacking, defending, possession, tactical, technical, fitness,
                    goalkeeping, setpieces, youth, scout, physio, sportsscience, analyst, dof, manager, all
-  --nation TEXT    with --staff: only staff who know that nation (as FM names it, e.g. brasil)
+  --nation TEXT    players: nationality or continent contains TEXT (e.g. europa, brasil);
+                   with --staff: only staff who know that nation (as FM names it)
   --mcp            run as an MCP server over stdio (for Claude)
   --shortlist NAME export the listed players (top N per slot), or staff with --staff, as an FM27 shortlist
+  --uids 1,2,3     with --shortlist: export exactly these player ids (uid shown by --player), no tactic needed
   --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
   --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
 
@@ -54,6 +56,8 @@ pub(crate) struct Filters {
     pub(crate) women: bool,
     /// Rank by the projected role score at PCA instead of today's.
     pub(crate) future: bool,
+    /// Only players whose nationality or its continent contains this (folded), e.g. "europa", "brasil".
+    pub(crate) nation: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -79,7 +83,8 @@ fn run() -> Result<(), String> {
     let mut staff_name: Option<String> = None;
     let mut nation: Option<String> = None;
     let mut shortlist: Option<String> = None;
-    let mut f = Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false, future: false };
+    let mut uids: Option<Vec<u32>> = None;
+    let mut f =Filters { top: 5, min_pos: 15, max_age: None, min_ca: 0, min_pa: 0, max_value: None, club: None, exclude: None, women: false, future: false, nation: None };
     while let Some(a) = args.next() {
         let mut num = |name: &str| -> Result<u32, String> {
             args.next().and_then(|v| v.parse().ok()).ok_or(format!("{name} needs a number"))
@@ -93,9 +98,16 @@ fn run() -> Result<(), String> {
             "--max-value" => f.max_value = Some(num("--max-value")?),
             "--club" => f.club = Some(fold(&args.next().ok_or("--club needs a value")?)),
             "--shortlist" => shortlist = Some(args.next().ok_or("--shortlist needs a name")?),
+            "--uids" => {
+                let ids = args.next().ok_or("--uids needs a list")?;
+                uids = Some(ids.split(',').map(|s| s.trim().parse().map_err(|_| format!("bad uid {s}"))).collect::<Result<_, _>>()?);
+            }
             "--exclude" => f.exclude = Some(fold(&args.next().ok_or("--exclude needs a value")?)),
             "--staff" => staff_job = Some(args.next().ok_or("--staff needs a job")?.to_lowercase()),
-            "--nation" => nation = Some(fold(&args.next().ok_or("--nation needs a value")?)),
+            "--nation" => {
+                nation = Some(fold(&args.next().ok_or("--nation needs a value")?));
+                f.nation = nation.clone();
+            }
             "--staff-name" => staff_name = Some(fold(&args.next().ok_or("--staff-name needs a name")?)),
             "--mcp" => return mcp::serve(),
             "--gui" => gui_port = Some(gui_port.unwrap_or(8765)),
@@ -117,6 +129,11 @@ fn run() -> Result<(), String> {
     }
     if let Some(port) = gui_port {
         return gui::serve(port, !no_browser);
+    }
+    if let Some(ids) = &uids {
+        let name = shortlist.as_deref().ok_or("--uids needs --shortlist NAME")?;
+        println!("shortlist: {}", gui::export_shortlist(name, ids, false)?);
+        return Ok(());
     }
     if staff_job.is_some() || staff_name.is_some() {
         if let Some(job) = staff_job.as_deref().filter(|j| !staff::is_job(j)) {
@@ -283,6 +300,7 @@ fn keep(p: &fm::Player, f: &Filters) -> bool {
         && f.max_value.is_none_or(|m| p.value <= m)
         && f.club.as_ref().is_none_or(|c| fold(&p.club).contains(c.as_str()))
         && f.exclude.as_ref().is_none_or(|c| !fold(&p.club).contains(c.as_str()))
+        && f.nation.as_ref().is_none_or(|n| fold(&p.nation).contains(n.as_str()) || fold(&p.continent).contains(n.as_str()))
 }
 
 fn slot_label(ip: &tactic::Role, oop: &tactic::Role) -> String {
@@ -326,8 +344,9 @@ fn show_players(players: &[fm::Player], query: &str, tactic: &tactic::Tactic, ca
     }
     for p in found.iter().take(5) {
         println!(
-            "\n{} | {} | age {} | CA {} / PA {} | PCA {} | value {} | wage {}/week | contract until {}",
+            "\n{} | {} | {} | age {} | CA {} / PA {} | PCA {} | value {} | wage {}/week | contract until {} | uid {}",
             p.name,
+            if p.nation.is_empty() { "-" } else { &p.nation },
             if p.club.is_empty() { "free agent" } else { &p.club },
             p.age.map_or("-".into(), |a| a.to_string()),
             p.ca,
@@ -335,7 +354,8 @@ fn show_players(players: &[fm::Player], query: &str, tactic: &tactic::Tactic, ca
             pca(p),
             money(p.value),
             money(p.wage),
-            p.contract_end.map_or("-".into(), |(y, d)| date_text(y, d))
+            p.contract_end.map_or("-".into(), |(y, d)| date_text(y, d)),
+            p.uid
         );
         let positions: Vec<_> = fm::POSITIONS
             .iter()
@@ -397,7 +417,7 @@ pub(crate) fn fold(s: &str) -> String {
 #[cfg(test)]
 #[test]
 fn pca_projects_between_ca_and_pa() {
-    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54], personality: [10; 8], wage: 0, contract_end: None };
+    let mut p = fm::Player { uid: 1, name: String::new(), club: String::new(), age: Some(18), ca: 120, pa: 186, value: 0, female: false, positions: [0; 14], attributes: [10; 54], personality: [10; 8], wage: 0, contract_end: None, nation: String::new(), continent: String::new() };
     let young = pca(&p);
     assert!(young > 120 && young < 186, "{young}");
     p.age = Some(30);

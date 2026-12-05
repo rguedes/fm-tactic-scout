@@ -217,6 +217,7 @@ fn rank_all(st: &mut State, params: &[(String, String)]) -> Result<String, Strin
         exclude: (!exclude.is_empty()).then_some(exclude),
         women: get("women") == "1",
         future: get("future") == "1",
+        nation: None,
     };
     let slots: Vec<String> = tactic
         .slots

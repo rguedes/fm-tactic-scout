@@ -15,6 +15,7 @@ fn tools() -> Value {
         "min_pos": {"type": "integer", "description": "minimum familiarity 1-20 with the slot position (default 15)"},
         "club": {"type": "string", "description": "only clubs whose name contains this"},
         "exclude": {"type": "string", "description": "leave out clubs whose name contains this (e.g. the user's club)"},
+        "nation": {"type": "string", "description": "only players whose nationality or continent contains this (FM's Portuguese names, e.g. europa, brasil)"},
         "women": {"type": "boolean", "description": "women's football"},
         "future": {"type": "boolean", "description": "rank by projected role score at PCA (for youngsters)"},
         "top": {"type": "integer", "description": "players per slot (default 5)"},
@@ -85,7 +86,7 @@ fn cli_args(name: &str, a: &Value) -> Result<Vec<String>, String> {
     };
     match name {
         "rank_players" => {
-            opts(&["max_age", "min_ca", "min_pa", "max_value", "min_pos", "club", "exclude", "women", "future", "top", "shortlist"]);
+            opts(&["max_age", "min_ca", "min_pa", "max_value", "min_pos", "club", "exclude", "nation", "women", "future", "top", "shortlist"]);
             out.insert(0, tactic()?);
         }
         "player" => {
