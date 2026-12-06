@@ -44,6 +44,12 @@ pub(crate) fn tactics_dir() -> PathBuf {
     fm_dir("tactics")
 }
 
+/// `<name>.fmf` in FM27's shortlists folder (a full path is used as is).
+pub(crate) fn shortlist_path(name: &str) -> PathBuf {
+    let p = PathBuf::from(name);
+    if p.is_absolute() { p } else { fm_dir("shortlists").join(format!("{name}.fmf")) }
+}
+
 /// Writes `<name>.fmf` into FM27's shortlists folder; never overwrites an existing file.
 fn save_shortlist(params: &[(String, String)]) -> Result<String, String> {
     let name = param(params, "name").trim();

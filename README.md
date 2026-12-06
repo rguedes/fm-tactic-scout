@@ -55,6 +55,7 @@ Prints, for every slot of the tactic, the key attributes and the top players.
 | `--shortlist NAME` | export the players listed (top N of every slot) as an FM27 shortlist |
 | `--player NAME` | attributes, positions, PCA and fit for every slot of players matching NAME |
 | `--uids 1,2,3 --shortlist NAME` | export exactly these players (uid from `--player`) as an FM27 shortlist; no tactic or running game needed |
+| `--read-shortlist NAME` | list the player ids of a shortlist in FM27's shortlists folder (or a full path); no game needed |
 | `--tactic-only` | just print the tactic's slots, without reading FM |
 
 Examples:

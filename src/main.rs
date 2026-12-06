@@ -39,6 +39,7 @@ Options:
                    with --staff: only staff who know that nation (as FM names it)
   --mcp            run as an MCP server over stdio (for Claude)
   --shortlist NAME export the listed players (top N per slot), or staff with --staff, as an FM27 shortlist
+  --read-shortlist NAME  list the player ids in a shortlist file (FM27 shortlists folder or full path)
   --uids 1,2,3     with --shortlist: export exactly these player ids (uid shown by --player), no tactic needed
   --staff-name NAME  a staff member's attributes (with FM's labels), formations, licence and job ratings
   --exclude TEXT   leave out clubs whose name contains TEXT (e.g. your own club)";
@@ -98,6 +99,14 @@ fn run() -> Result<(), String> {
             "--max-value" => f.max_value = Some(num("--max-value")?),
             "--club" => f.club = Some(fold(&args.next().ok_or("--club needs a value")?)),
             "--shortlist" => shortlist = Some(args.next().ok_or("--shortlist needs a name")?),
+            "--read-shortlist" => {
+                let name = args.next().ok_or("--read-shortlist needs a name")?;
+                let file = gui::shortlist_path(&name);
+                let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+                let (title, _, ids) = shortlist::read(&bytes)?;
+                println!("{title}: {} players\nuids: {}", ids.len(), ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+                return Ok(());
+            }
             "--uids" => {
                 let ids = args.next().ok_or("--uids needs a list")?;
                 uids = Some(ids.split(',').map(|s| s.trim().parse().map_err(|_| format!("bad uid {s}"))).collect::<Result<_, _>>()?);
