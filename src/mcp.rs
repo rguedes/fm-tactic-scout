@@ -18,6 +18,7 @@ fn tools() -> Value {
         "nation": {"type": "string", "description": "only players whose nationality or continent contains this (FM's Portuguese names, e.g. europa, brasil)"},
         "women": {"type": "boolean", "description": "women's football"},
         "future": {"type": "boolean", "description": "rank by projected role score at PCA (for youngsters)"},
+        "meta": {"type": "boolean", "description": "FM27 engine meta: Acceleration, Pace and Strength weighted as key attributes in every outfield slot"},
         "top": {"type": "integer", "description": "players per slot (default 5)"},
         "shortlist": {"type": "string", "description": "also export the listed players as an FM27 shortlist with this name"}
     });
@@ -35,7 +36,7 @@ fn tools() -> Value {
         {
             "name": "player",
             "description": "Full profile of players matching a name: attributes, positions, hidden personality, PCA and fit for each slot of the tactic.",
-            "inputSchema": {"type": "object", "properties": {"tactic": {"type": "string"}, "name": {"type": "string"}}, "required": ["tactic", "name"]}
+            "inputSchema": {"type": "object", "properties": {"tactic": {"type": "string"}, "name": {"type": "string"}, "meta": {"type": "boolean", "description": "FM27 engine meta weighting (Acceleration, Pace, Strength)"}}, "required": ["tactic", "name"]}
         },
         {
             "name": "rank_staff",
@@ -86,11 +87,12 @@ fn cli_args(name: &str, a: &Value) -> Result<Vec<String>, String> {
     };
     match name {
         "rank_players" => {
-            opts(&["max_age", "min_ca", "min_pa", "max_value", "min_pos", "club", "exclude", "nation", "women", "future", "top", "shortlist"]);
+            opts(&["max_age", "min_ca", "min_pa", "max_value", "min_pos", "club", "exclude", "nation", "women", "future", "meta", "top", "shortlist"]);
             out.insert(0, tactic()?);
         }
         "player" => {
-            out = vec![tactic()?, "--player".into(), s("name").ok_or("name is required")?];
+            opts(&["meta"]);
+            out.splice(0..0, [tactic()?, "--player".into(), s("name").ok_or("name is required")?]);
         }
         "rank_staff" => {
             opts(&["nation", "max_age", "club", "exclude", "top", "shortlist"]);

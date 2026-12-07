@@ -27,6 +27,7 @@ Options:
   --club TEXT      only clubs whose name contains TEXT (e.g. your own club)
   --women          rank women's football players instead of men's
   --future         rank by the projected role score at PCA (Fut column; needs a --compare first)
+  --meta           FM27 engine meta: Acceleration, Pace and Strength count as key attributes in every outfield slot
   --player NAME    show attributes, positions and per-slot fit of players matching NAME
   --tactic-only    just print the tactic slots, without reading FM
   --snapshot FILE  save every player of the loaded save to FILE (TSV), no tactic needed
@@ -75,6 +76,7 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut path = None;
     let mut tactic_only = false;
+    let mut meta = false;
     let mut player_query: Option<String> = None;
     let mut gui_port: Option<u16> = None;
     let mut no_browser = false;
@@ -127,6 +129,7 @@ fn run() -> Result<(), String> {
             "--compare" => compare = Some(args.next().ok_or("--compare needs a file")?),
             "--women" => f.women = true,
             "--future" => f.future = true,
+            "--meta" => meta = true,
             "--player" => player_query = Some(fold(&args.next().ok_or("--player needs a name")?)),
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -202,7 +205,8 @@ Read {} players in {:.1}s{}{}",
         save.club.as_ref().map_or(String::new(), |c| format!(", managing {c}"))
     );
 
-    let catalog = roles::Catalog::load();
+    let mut catalog = roles::Catalog::load();
+    catalog.meta = meta;
     if let Some(query) = &player_query {
         return show_players(&players, query, &tactic, &catalog);
     }

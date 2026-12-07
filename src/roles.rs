@@ -54,6 +54,8 @@ fn canonical(role: &str) -> &str {
 pub struct Catalog {
     /// (phase key, role key) -> weights
     roles: HashMap<(String, String), Weights>,
+    /// FM27 engine meta: Acceleration, Pace and Strength count as primary for every outfield slot.
+    pub meta: bool,
 }
 
 impl Catalog {
@@ -69,7 +71,7 @@ impl Catalog {
             let w = roles.entry((key(c[3]), key(c[2]))).or_default().entry(attr).or_insert(0);
             *w = (*w).max(weight);
         }
-        Self { roles }
+        Self { roles, meta: false }
     }
 
     /// Weights for one phase role; falls back to the same role name in the other phase.
@@ -97,6 +99,11 @@ impl Catalog {
         if out.is_empty() {
             for a in position_profile(position_index(&ip.position).unwrap_or(13)) {
                 out.insert(attribute_index(a).unwrap(), 1);
+            }
+        }
+        if self.meta && ip.position != "GK" {
+            for a in ["Acceleration", "Pace", "Strength"] {
+                out.insert(attribute_index(a).unwrap(), 2);
             }
         }
         out
@@ -155,5 +162,15 @@ mod tests {
         assert!(cat.role("Line Keeper", false).is_some());
         assert!(cat.role("Centre-Back", false).is_some()); // OOP falls back to IP entry
         assert!(!cat.slot(&role("No Role"), &role("No Role")).is_empty()); // position fallback
+    }
+
+    #[test]
+    fn meta_adds_physicals_to_outfield_only() {
+        let mut cat = Catalog::load();
+        cat.meta = true;
+        let at = |p: &str, r: &str| Role { position: p.into(), role: r.into(), duty: String::new() };
+        let pace = attribute_index("Pace").unwrap();
+        assert_eq!(cat.slot(&at("ST", "Poacher"), &at("ST", "Poacher")).get(&pace), Some(&2));
+        assert_eq!(cat.slot(&at("GK", "Goalkeeper"), &at("GK", "Goalkeeper")).get(&pace), None);
     }
 }
